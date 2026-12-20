@@ -2,7 +2,7 @@
   "name": "dsh-channel-hub",
   "displayName": "Channel Hub · WorkBuddy + Trae",
   "description": "DeepSeek Harness 渠道中心，支持 WorkBuddy 与 Trae 多账号、模型目录和签到管理。",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -29,7 +29,8 @@
     "CHANGELOG.md",
     "SECURITY.md",
     "docs/PERFORMANCE.md",
-    "docs/OPERATIONS.md"
+    "docs/OPERATIONS.md",
+    "docs/WORKBUDDY-401.md"
   ],
   "license": "MIT",
   "dsh": {
