@@ -1,6 +1,10 @@
-# DSH Channel Hub 1.2.4
+# DSH Channel Hub 1.2.5
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.2.5 WorkBuddy 与 Trae 自动续期
+
+运行期间，WorkBuddy 国内版扫码账号和 Trae CN 默认槽位在到期前 3 天尝试续期。续期按账号加锁，临时失败后逐步延长重试间隔。Trae 仅同步同账号且持有同一续期令牌的旧版配置。授权被撤销后需重新登录。
 
 ## 1.2.4 Trae 4011 自动切换任务通道
 
