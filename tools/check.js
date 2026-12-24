@@ -30,6 +30,9 @@ function inspect(dir) {
   for (const item of readdirSync(dir, { withFileTypes: true })) {
     if ([".git", "node_modules"].includes(item.name)) continue;
     const file = join(dir, item.name);
+    // Local channel slots may be numbered and contain live account credentials.
+    assert.ok(!/^(?:connect-auth|trae-web|\.credentials\.ya?ml|\.trae\d*-connect-state\.json|credential[s]?\.json|\.workbuddy\d+-auth\.json)$/i.test(item.name),
+      "Local account data in release: " + file);
     if (dir === "." && [".tgz",".tgz.sha256"].some(ext => item.name === manifest.name+"-"+manifest.version+ext)) continue;
     assert.ok(!lstatSync(file).isSymbolicLink(), "No symlinks in release: " + file);
     if (item.isDirectory()) {

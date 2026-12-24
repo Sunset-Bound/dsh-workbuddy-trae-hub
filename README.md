@@ -1,6 +1,10 @@
-# DSH Channel Hub 1.2.3
+# DSH Channel Hub 1.2.4
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.2.4 Trae 4011 自动切换任务通道
+
+若 Trae 渠道报 `4011`（`access_rejected [U002]`）或被界面显示为「API 密钥无效」，但渠道中心显示已登录、积分正常，那是上游从 2026-12-21 起对部分账号的 `llm_utils_chat` 通道拦截，重新登录无法解决。本版在收到该 4011 时自动改用官方客户端同款的 `create_agent_task` 任务通道，并在本次运行内记住该账号后续直接走任务通道。支持流式正文与思考链、工具调用、思考档位和图片上传。环境变量 `DSH_TRAE_AGENT_TASK=1` 可强制只走任务通道，`=0` 可关闭自动切换。
 
 ## 1.2.3 TRAE 模型下架同步
 
@@ -40,7 +44,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.2.3.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.2.4.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -53,7 +57,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.2.3.tgz
+  file=dsh-channel-hub-1.2.4.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
