@@ -1,9 +1,10 @@
 export function createPerformanceView(react, S) {
-  function PerformanceView({ t, refreshId }) {
+  function PerformanceView({ t, refreshId, onAuth }) {
     const h = react.createElement;
     const [rows, setRows] = react.useState(null);
     const [error, setError] = react.useState(false);
     const [filter, setFilter] = react.useState("");
+    const [issues, setIssues] = react.useState(false);
     const [sort, setSort] = react.useState("recent");
     const [history, setHistory] = react.useState(false);
     react.useEffect(() => {
@@ -17,7 +18,7 @@ export function createPerformanceView(react, S) {
           const response = await fetch("/plugins/dsh-connect/performance", {
             cache: "no-store",
             credentials: "same-origin",
-            signal: controller.signal,
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
           });
           if (!response.ok) throw Error();
           const doc = await response.json();
@@ -78,9 +79,16 @@ export function createPerformanceView(react, S) {
       return cell(t("perfCompare"), (change > 0 ? "+" : "") + num(change, " ms"));
     }
     const data = history && saved ? saved.rows : (rows ?? []);
-    const matches = data.filter((r) =>
+    const filtered = data.filter((r) =>
       (r.provider + " " + r.model).toLowerCase().includes(filter.trim().toLowerCase()),
     );
+    const unhealthy = filtered.filter((r) => r.health === "cooldown" || r.health === "degraded");
+    const matches = issues ? unhealthy : filtered;
+    const totals = filtered.reduce((a, r) => ({
+      active: a.active + (r.active || 0),
+      requests: a.requests + (r.requests || 0),
+      successes: a.successes + (r.successes || 0),
+    }), { active: 0, requests: 0, successes: 0 });
     if (sort !== "recent")
       matches.sort((a, b) =>
         sort === "ttft" ? (a.ttft50 ?? Infinity) - (b.ttft50 ?? Infinity) : (b.tps ?? -1) - (a.tps ?? -1),
@@ -103,6 +111,43 @@ export function createPerformanceView(react, S) {
       gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))",
       marginTop: 10,
     };
+    function outcome(key) {
+      const names = {
+        quota: "perfQuota", device: "perfDevice", ok: "perfOk", auth: "perfAuth", limited: "perfLimit", transport: "perfTransport",
+        "first-timeout": "perfFirstTimeout", "idle-timeout": "perfIdleTimeout",
+        "stream-error": "perfStream", empty: "perfEmptyBody", truncated: "perfCut", upstream: "perfUpstream",
+      };
+      return t(Object.hasOwn(names, key) ? names[key] : "perfUnknown");
+    }
+    function guidance(row) {
+      if (!["cooldown", "degraded"].includes(row.health)) return null;
+      const reason = row.cooldownReason ?? row.last;
+      const hint = reason === "device" ? "perfDeviceHelp" : reason === "quota" ? "perfQuotaHelp"
+        : reason === "auth" ? "perfAuthHelp" : reason === "limited" ? "perfLimitHelp"
+        : ["first-timeout", "idle-timeout", "transport"].includes(reason) ? "perfTimeHelp" : "perfOtherHelp";
+      const seconds = Math.ceil((row.cooldownUntil - (history ? saved.at : Date.now())) / 1000);
+      return h("div", { style: { marginTop: 10, padding: 10, borderRadius: 8, background: "rgba(213,139,28,.11)", fontSize: 12, lineHeight: 1.6 } },
+        row.cooldownReason && h("strong", null, t("perfReason") + " · " + outcome(reason)
+          + (seconds > 0 ? "  /  " + t("perfRemaining") + " " + seconds + " s" : "")),
+        h("div", null, t(hint)),
+        !history && ["device", "auth"].includes(reason) && onAuth &&
+          h("button", { type: "button", style: S.linkBtn, onClick: onAuth }, t("authTitle")));
+    }
+    function trend(row) {
+      if (!Array.isArray(row.trend) || !row.trend.length) return null;
+      const values = row.trend.slice(-16);
+      const peak = Math.max(1, ...values.filter(Number.isFinite));
+      const labels = values.map((v) => Number.isFinite(v) ? num(v, " ms") : "×");
+      return h("div", { style: { marginTop: 12 } },
+        h("div", { style: { ...S.muted, fontSize: 11 } }, t("perfTrend")),
+        h("div", { role: "img", "aria-label": t("perfTrend") + " · " + labels.join(", "),
+          style: { display: "flex", alignItems: "end", gap: 3, height: 34, marginTop: 4 } },
+          ...values.map((v, i) => h("span", { key: i, title: labels[i], style: {
+            flex: 1, maxWidth: 22, borderRadius: 3, textAlign: "center", fontSize: 12,
+            height: Number.isFinite(v) ? Math.max(3, Math.round(v / peak * 32)) : 18,
+            background: Number.isFinite(v) ? "#219887" : "#efa644", color: "#30210a",
+          } }, Number.isFinite(v) ? null : "×"))));
+    }
     return h(
       "section",
       { "aria-label": t("perfTitle"), style: { display: "grid", gap: 10 } },
@@ -153,12 +198,19 @@ export function createPerformanceView(react, S) {
           ...["recent", "ttft", "tps"].map((k) => h("option", { key: k, value: k }, t("perf_" + k))),
         ),
       ),
-      error ? h("div", { role: "alert" }, t("loadFailed")) : null,
-      !matches.length && !error
+      filtered.length > 0 && h("div", { style: { ...grid, marginTop: 0, padding: 10, borderRadius: 10, background: "rgba(130,140,150,.09)" } },
+        cell(t("perfSuccess"), totals.successes + " / " + totals.requests),
+        cell(t("perfActive"), totals.active),
+        cell(t("perfGroups"), unhealthy.length + " / " + filtered.length)),
+      (data.length > 0 || issues) && h("label", { style: { fontSize: 12, cursor: "pointer" } },
+        h("input", { type: "checkbox", checked: issues, onChange: (e) => setIssues(e.target.checked) }),
+        t("perfIssues")),
+      error && !history ? h("div", { role: "alert" }, t("loadFailed")) : null,
+      !matches.length && (!error || history)
         ? h(
             "div",
             { style: { ...S.muted, padding: "20px 0" } },
-            t(!rows ? "loading" : filter ? "perfNoMatch" : "perfEmpty"),
+            t(!rows && !history ? "loading" : filter || issues ? "perfNoMatch" : "perfEmpty"),
           )
         : null,
       ...matches.map((r) =>
@@ -206,9 +258,18 @@ export function createPerformanceView(react, S) {
             cell(t("perfDuration"), num(r.duration50) + " / " + num(r.duration95, " ms")),
             cell(t("perfCache"), num(r.cachePercent, "%")),
             cell(t("perfTokens"), num(r.input) + " / " + num(r.output)),
-            cell(t("perfLast"), r.last ?? "—"),
+            cell(t("perfLast"), r.last ? outcome(r.last) : "—"),
             comparison(r),
           ),
+          r.compaction && h("div", { style: { ...S.muted, fontSize: 12, marginTop: 10 } },
+            t("perfTrim") + " · " + (r.compaction.before / 1048576).toFixed(2) + " → " +
+            (r.compaction.after / 1048576).toFixed(2) + " MiB · " +
+            t("perfTrimText") + " × " + r.compaction.texts + " · " + t("perfTrimImages") + " × " + r.compaction.images),
+          guidance(r),
+          trend(r),
+          r.failures && Object.keys(r.failures).length > 0 &&
+            h("div", { style: { ...S.muted, fontSize: 12, marginTop: 8 } },
+              t("perfErrors") + " · " + Object.entries(r.failures).map(([k, n]) => outcome(k) + " × " + n).join(" / ")),
           h(
             "details",
             { style: { marginTop: 10 } },

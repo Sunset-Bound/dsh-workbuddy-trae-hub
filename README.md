@@ -1,6 +1,18 @@
-# DSH Channel Hub 1.1.1
+# DSH Channel Hub 1.2.1
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.2.1 长会话与流式响应
+
+如果 WorkBuddy 出现 HTTP 422、bili_gate_oversize_refusal_unattributed_bytes，先确认加载本版，再重试一次。两个渠道均按最终 JSON 的 UTF-8 字节数检查 8 MiB 上限。超过时，默认会在本次发送副本中精简部分内容，保留首尾并加入省略提示。原会话文件保持原样。性能页显示最近一次精简的大小和数量。精简会损失部分上下文，处理精确数据时请分段读取原文。
+
+需要完整上下文时，可在启动 DSH 前设置 `DSH_HUB_CONTEXT_MODE=strict`，超限将直接提示分拆。详见[处理顺序和限制](docs/PERFORMANCE.md#长会话保护)。
+
+## 1.2 渠道诊断
+
+打开「渠道中心 → 性能」，按模型或槽位搜索，勾选「仅看异常」。每张卡片显示最近 16 次首响、失败分布和冷却剩余时间。认证或权限异常可以直接进入认证页。使用历史快照时，冷却时间以保存时刻为准。诊断只读取已有请求记录，无需消耗额外积分。
+
+默认仍使用指定账号。只有开启调度池后，冷却才会影响新会话选路。已绑定的对话不会自动改用其他账号。详见[故障判断与恢复](docs/PERFORMANCE.md)。
 
 ## WorkBuddy 返回 401
 
@@ -12,7 +24,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ## 安装与升级
 
-1. 运行 `dsh --version`。已验证 0.3.0-rc.4 的 Windows Web 安装和启动。0.2.2-rc.5、0.3.0-rc.1 至 rc.4 均经过隔离依赖测试。后续 0.3.x 版本仍需验证宿主接口。
+1. 运行 `dsh --version`。1.1 系列已验证 0.3.0-rc.4 的 Windows Web 安装和启动。0.2.2-rc.5、0.3.0-rc.1 至 rc.5 均经过隔离依赖测试。后续 0.3.x 版本仍需验证宿主接口。
 2. 完全退出目标 DSH 实例。升级前私下备份个人 DSH 数据目录和旧安装包。避免同时加载同名或同标识的 Connect 分支。含 Qoder、重复槽位、未知版本的注册表应先在独立目录处理。
 3. 把安装包和同名 .sha256 文件放在固定目录。在该目录运行以下命令。选择 desktop、web 或 tui 中的一个配置，图形认证页仅在桌面和 Web 可用。
 
@@ -20,7 +32,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.1.1.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.2.1.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -33,7 +45,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.1.1.tgz
+  file=dsh-channel-hub-1.2.1.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub

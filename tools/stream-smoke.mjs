@@ -81,6 +81,86 @@ try {
       await shim.close();
     }
   }
+  const { D: WorkBuddyClient } = await import("../lib/providers/workbuddy/variants-CnrmSn0Q.js");
+  globalThis.fetch = async () => new Response("Bearer fixture-private-value", {
+    status: 429, headers: { "Retry-After": "127" },
+  });
+  for (const kind of ["workbuddy1", "trae"]) {
+    const wb = kind === "workbuddy1";
+    const client = wb ? new WorkBuddyClient({ resolveChatIdentity: async () => { throw Error("fixture"); } })
+      : createTraeClient({});
+    const shim = (wb ? createWorkBuddyShim : createTraeShim)({ ...options, client, providerId: kind });
+    try {
+      await shim.ready;
+      const before = Date.now();
+      const response = await nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: "Bearer " + shim.token(), "content-type": "application/json" },
+        body: JSON.stringify({ model: "mock", messages: [{ role: "user", content: "test" }] }),
+        signal: AbortSignal.timeout(4000),
+      });
+      assert.equal(response.status, 429);
+      assert.doesNotMatch(await response.text(), /fixture-private-value/);
+      const row = performanceSnapshot().find((r) => r.provider === kind);
+      assert.equal(row.cooldownReason, "limited");
+      assert.ok(row.cooldownUntil >= before + 127000 && row.cooldownUntil <= Date.now() + 127000);
+    } finally {
+      await shim.close();
+    }
+  }
+  console.log("PASS: both providers respect Retry-After and redact bearer errors");
+  for (const wb of [true, false]) {
+    const providerId = wb ? "workbuddy1" : "trae";
+    const client = wb ? new WorkBuddyClient({ resolveChatIdentity: async () => { throw Error("fixture"); } })
+      : createTraeClient({});
+    const shim = (wb ? createWorkBuddyShim : createTraeShim)({ ...options, client, providerId });
+    let calls = 0, sent;
+    globalThis.fetch = async (_, init) => {
+      calls++;
+      sent = init.body;
+      return new Response(wb ? wbEvent : packet);
+    };
+    try {
+      await shim.ready;
+      const post = (payload) => nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: "Bearer " + shim.token(), "content-type": "application/json" },
+        body: JSON.stringify(payload), signal: AbortSignal.timeout(10000),
+      });
+      for (const original of [8530583, 8530962]) {
+        const request = { model: "mock", stream: true, messages: [
+          { role: "user", content: "inspect" },
+          { role: "assistant", tool_calls: [{ id: "x", type: "function", function: { name: "inspect", arguments: "{}" } }] },
+          { role: "tool", tool_call_id: "x", content: "" },
+          { role: "user", content: "继续" },
+        ] };
+        request.messages[2].content = "x".repeat(original - Buffer.byteLength(JSON.stringify(request)));
+        const response = await post(request);
+        assert.equal(response.status, 200);
+        assert.match(await response.text(), /\[DONE\]/);
+        const row = performanceSnapshot().find((r) => r.provider === providerId);
+        assert.equal(row.last, "ok");
+        if (wb) assert.equal(row.compaction.before, original);
+        assert.equal(row.compaction.after, Buffer.byteLength(sent));
+        assert.ok(row.compaction.after <= 8388608);
+        assert.ok(sent.includes("继续") && sent.includes("省略"));
+        console.log(providerId, row.compaction.before, "->", row.compaction.after);
+      }
+      const blocked = await post({ model: "mock", messages: [{role:"user", content:"x".repeat(8530583)}] });
+      assert.equal(blocked.status, 413);
+      assert.match(await blocked.text(), /context_length_exceeded/);
+      assert.equal(calls, 2);
+      globalThis.fetch = async () => new Response('{"error":{"code":"bili_gate_oversize_refusal_unattributed_bytes"}}', {status:422});
+      const gate = await post({model:"mock",messages:[{role:"user",content:"fixture"}]});
+      assert.equal(gate.status, 413);
+      assert.doesNotMatch(await gate.text(), /bili_gate/);
+      const row = performanceSnapshot().find((r) => r.provider === providerId);
+      assert.equal(row.active, 0);
+      assert.equal(row.last, "ok");
+    } finally {
+      await shim.close();
+    }
+  }
   let cancelled = false,
     pulls = 0;
   globalThis.fetch = async () =>

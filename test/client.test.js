@@ -174,3 +174,33 @@ test("phase view compares only matching local snapshots and suspends live reads 
   assert.equal(reads, 1);
   assert(!JSON.stringify(view.toJSON()).includes("-50 ms"));
 });
+
+test("performance dashboard filters issues and opens auth without issuing provider calls", async (ctx) => {
+  globalThis.document = new EventTarget();
+  let view, opened = 0;
+  ctx.after(() => {
+    if (view) act(() => view.unmount());
+    delete globalThis.document;
+  });
+  ctx.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(url, "/plugins/dsh-connect/performance");
+    return Response.json({ rows: [
+      { provider: "trae", model: "A", health: "healthy", requests: 1, successes: 1 },
+      { provider: "workbuddy1", model: "B", health: "cooldown", requests: 2, successes: 1,
+        trend: [81, null], cooldownUntil: Date.now() + 300000, cooldownReason: "auth", failures: { auth: 1 } },
+    ] });
+  });
+  await act(async () => {
+    view = create(React.createElement(createPerformanceView(React, {}), {
+      t: (k) => k, onAuth: () => opened++,
+    }));
+  });
+  const root = view.root;
+  assert.equal(root.findAllByType("article").length, 2);
+  assert.match(root.findByProps({ role: "img" }).props["aria-label"], /81 ms.*×/);
+  act(() => root.findByProps({ type: "checkbox" }).props.onChange({ target: { checked: true } }));
+  assert.equal(root.findAllByType("article").length, 1);
+  assert.match(JSON.stringify(view.toJSON()), /perfRemaining/);
+  act(() => root.findAllByType("button").find((b) => b.children[0] === "authTitle").props.onClick());
+  assert.equal(opened, 1);
+});

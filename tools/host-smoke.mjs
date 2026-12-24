@@ -26,6 +26,7 @@ registerHooks({
 const home = mkdtempSync(join(tmpdir(), "hub-isolated-"));
 process.env.DSH_HOME = home;
 delete process.env.DSH_HUB_POOLS;
+delete process.env.DSH_HUB_CONTEXT_MODE;
 for (const key of Object.keys(process.env)) if (/^(WORKBUDDY|TRAE)/i.test(key)) delete process.env[key];
 process.env.APPDATA = home;
 process.env.XDG_CONFIG_HOME = home;
