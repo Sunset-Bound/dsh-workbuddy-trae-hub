@@ -1,6 +1,10 @@
-# DSH Channel Hub 1.2.1
+# DSH Channel Hub 1.2.2
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.2.2 Trae 在线模型同步
+
+启动和定时刷新时自动发现当前账号可见的新模型。点击「更新模型」立即查询，悬停同步状态查看补充的模型和更新时间。
 
 ## 1.2.1 长会话与流式响应
 
@@ -32,7 +36,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.2.1.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.2.2.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -45,7 +49,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.2.1.tgz
+  file=dsh-channel-hub-1.2.2.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
@@ -69,7 +73,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ## 功能与兼容
 
 - 渠道管理支持多账号、改名、分区、禁用、隐藏、模型开关和目录差异。禁用渠道保留原有模型选择。
-- WorkBuddy 支持服务端目录、上下文探测、积分和每日签到。企业账号跳过签到。Trae 同步本地模型，保留产品、分组、推理档位、长上下文和目录回退。
+- WorkBuddy 支持服务端目录、上下文探测、积分和每日签到。企业账号跳过签到。Trae 启动时和运行期间（默认每 15 分钟）通过倍率查询同步线上新增模型，点击「更新模型」会立即查询。按产品和分组过滤，保留本地目录作为回退。指定 modelCatalogFile 时仅使用自定义名单，关闭 rateEnabled 时不查询线上目录。线上模型元数据按产品和账号单独缓存，重启时可回退至 7 天内的记录。悬停同步状态可查看额外模型与同步时间。未手动指定思考档位时优先采用模型在当前分组声明的默认档位。
 - 保留自动签到偏好、单独及批量领取、额度与账单补查。默认只读刷新。
 - 保留流式输出、工具调用、会话绑定、可选调度、超时与取消。性能页提供首响、首段正文、吞吐、缓存、趋势和本地快照。
 - [运行与迁移](docs/OPERATIONS.md) · [调度与性能](docs/PERFORMANCE.md) · [安全](SECURITY.md) · [变更记录](CHANGELOG.md) · [来源](NOTICE)

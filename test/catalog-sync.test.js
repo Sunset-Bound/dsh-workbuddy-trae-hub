@@ -101,3 +101,40 @@ test("broken, empty, incompatible and ambiguous sources preserve the last snapsh
   assert.equal(f.sync(), false);
   assert.equal(f.read(), first);
 });
+
+test("registry discovery keeps visible preset chat models and their per-function capabilities", async () => {
+  const { registryModels } = await import("../lib/providers/trae/catalog-sync.js");
+  const model = {
+    config_name: "new-model", config_source: 1, config_switch: true, is_invisible_to_user: false,
+    usage: "chat_completion", display_config: { display_name: "New", is_custom_model: false,
+      model_capability: "reasoning_model", multimodal: true, max_mode: true },
+    context_window_tokens: { dev: 350000, max: 1000000 }, reasoning_effort_config: row.reasoning_effort_config,
+  };
+  const bad = [{ is_invisible_to_user: true }, { config_switch: false }, { usage: "custom_model" },
+    { display_config: { ...model.display_config, is_custom_model: true } }];
+  const models = registryModels([
+    { function: "solo_agent", config_info_list: [model, ...bad.map((v,i) => ({ ...model, config_name: String(i), ...v }))] },
+    { function: "builder_v3", config_info_list: [model] },
+    { function: "other", config_info_list: [model] },
+  ], cn);
+  assert.equal(models.length, 1);
+  assert.deepEqual(models[0].groups, cn.catalogGroups);
+  assert.equal(models[0].contextWindowByGroup.solo_agent.dev, 350000);
+  assert.equal(models[0].supportsImages, true);
+  assert.deepEqual(models[0].reasoningByGroup.solo_agent.options, ["high"]);
+  assert.deepEqual(registryModels([], cn), []);
+});
+
+test("online registry snapshot expires and rejects other products and malformed files", async t => {
+  const { saveRegistry, readRegistry } = await import("../lib/providers/trae/catalog-sync.js");
+  const { file } = fixture(t);
+  const models = [{ id: "k", name: "K", groups: ["solo_agent"] }];
+  assert.equal(saveRegistry(file, models, new Date().toISOString()), true);
+  assert.deepEqual(readRegistry(file, cn).models, models);
+  assert.equal(readRegistry(file, solo), undefined);
+  saveRegistry(file, models, new Date(Date.now() - 8 * 86400000).toISOString());
+  assert.equal(readRegistry(file, cn), undefined);
+  assert.equal(readRegistry(file + ".missing", cn), undefined);
+  saveRegistry(file, [{ id: "k" }], new Date().toISOString());
+  assert.equal(readRegistry(file, cn), undefined);
+});

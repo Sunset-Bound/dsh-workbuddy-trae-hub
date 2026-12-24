@@ -32,6 +32,54 @@ process.env.APPDATA = home;
 process.env.XDG_CONFIG_HOME = home;
 try {
   const mod = await import("../lib/index.js");
+  const { apply: applyTrae } = await import("../lib/providers/trae/index.js");
+  const credentialFile = join(home, "sync-test.json");
+  writeFileSync(credentialFile, JSON.stringify({ token: "fixture", product: "cn", userId: "fixture" }));
+  const oldFetch = globalThis.fetch, oldTimer = globalThis.setInterval, now = Date.now;
+  const clean = [];
+  let tick, calls = 0, updates = 0;
+  try {
+    globalThis.setInterval = (fn, ms, ...args) => {
+      if (ms === 31000) tick = fn;
+      return oldTimer(fn, ms, ...args);
+    };
+    globalThis.fetch = async (url, opts) => {
+      assert.match(String(url), /batch_get_detail_param/);
+      const id = "fixture-" + ++calls;
+      return Response.json({ function_configs: JSON.parse(opts.body).functions.map(fn => ({
+        function: fn, config_info_list: [{
+          config_name: id, config_source: 1, config_switch: true, is_invisible_to_user: false,
+          usage: "chat_completion", display_config: { display_name: id, is_custom_model: false, model_capability: "chat_model" },
+          display_contact_config: { consumption_rate: { data: { rate: 1 } } },
+        }],
+      })) });
+    };
+    const channel = applyTrae({
+      effect(run) { clean.push(run()); }, inject() {}, get() {}, emit() { updates++; },
+      logger: { info() {}, warn: console.warn, error: console.error },
+      llm: { registerAdapter() { return () => {}; } },
+    }, { credentialFile, pollIntervalMs: 31000 });
+    for (let i = 0; i < 100 && !calls; i++) await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(calls, 1);
+    await tick();
+    assert.equal(calls, 1);
+    const before = updates;
+    Date.now = () => now() + 901000;
+    await tick();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(calls, 2);
+    assert.ok(updates > before);
+    const result = await channel.forceRefresh();
+    assert.deepEqual(result.added, ["fixture-3"]);
+    assert.ok(result.removed.includes("fixture-2"));
+    console.log("PASS: Trae startup, timed catalog discovery and manual refresh");
+  } finally {
+    globalThis.fetch = oldFetch;
+    globalThis.setInterval = oldTimer;
+    Date.now = now;
+    for (const dispose of clean.reverse()) dispose?.();
+  }
+
   assert.equal(mod.name, "dsh-connect");
   await (await import("./mount.mjs")).verifyMount(mod);
   const { workBuddyCheckin, WorkBuddyCredentialStore, WORKBUDDY_VARIANTS } =

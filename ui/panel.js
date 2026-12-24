@@ -488,7 +488,7 @@ export function panel(require) {
             }
           }
           const state = body?.sync?.state;
-          const warning = ["failed", "missing", "ambiguous", "fallback"].includes(state);
+          const warning = ["failed", "missing", "ambiguous", "fallback", "stale", "offline"].includes(state);
           if (warning || state === "custom") changes.unshift(t("sync_" + state));
           showNote({ tone: warning ? "error" : changes.length ? "ok" : "muted",
             text: changes.join(" · ") || t("refreshCurrent", { count: String(body?.count ?? "") }) });
@@ -678,9 +678,10 @@ export function panel(require) {
                 : null,
             row.sync?.state && react.createElement("span", {
               key: "sync", style: S.muted,
-              title: [row.sync.checkedAt && t("catalogCheck") + " " + new Date(row.sync.checkedAt).toLocaleString(),
+              title: [row.sync.extras?.length && t("onlineExtra") + " " + row.sync.extras.join(", "),
+                row.sync.checkedAt && t("catalogCheck") + " " + new Date(row.sync.checkedAt).toLocaleString(),
                 row.sync.exportedAt && t("catalogTime") + " " + new Date(row.sync.exportedAt).toLocaleString()].filter(Boolean).join("\n"),
-            }, t("sync_" + row.sync.state), row.sync.preferred && row.sync.preferred !== row.sync.active ? " · " + row.sync.preferred + " → " + row.sync.active : ""),
+            }, t("sync_" + row.sync.state), row.sync.extras?.length ? " +" + row.sync.extras.length : "", row.sync.preferred && row.sync.preferred !== row.sync.active ? " · " + row.sync.preferred + " → " + row.sync.active : ""),
             /**
              * 「最大上下文窗口」开关 —— 紧挨模型数，因为它管的就是这批模型的窗口。
              *
@@ -1424,6 +1425,8 @@ export function panel(require) {
     refreshEfforts: "{count} 个模型的思考档位已更新",
     perfCps: "正文字符/秒 · P50", perfText: "首段正文 P50", perfWindow: "上次上下文模式",
     addedModels: "新增", removedModels: "下架", changedEfforts: "档位", changedContext: "上下文", changedRates: "倍率",
+    sync_online: "线上已同步", sync_cached: "使用上次线上目录", sync_stale: "线上更新失败，沿用上次目录",
+    sync_offline: "线上更新失败，使用本地目录", onlineExtra: "线上补充的模型",
     sync_current: "本地已同步", sync_updated: "已同步", sync_custom: "指定目录", catalogTime: "目录生成时间", catalogCheck: "上次检查成功",
     sync_missing: "未找到客户端数据库，使用缓存", sync_failed: "同步失败，使用缓存",
     sync_ambiguous: "无法确定账号模型表，使用缓存", sync_fallback: "使用内置列表",
@@ -1573,6 +1576,8 @@ export function panel(require) {
     refreshEfforts: "Thinking levels updated for {count} model(s)",
     perfCps: "Visible chars/s · P50", perfText: "First text P50", perfWindow: "Last context mode",
     addedModels: "Added", removedModels: "Removed", changedEfforts: "Effort", changedContext: "Context", changedRates: "Rates",
+    sync_online: "Synced online", sync_cached: "Cached online catalog", sync_stale: "Refresh failed, using previous catalog",
+    sync_offline: "Refresh failed, using local catalog", onlineExtra: "Additional online models",
     sync_current: "In sync", sync_updated: "Updated", sync_custom: "Custom file", catalogTime: "Catalog generated", catalogCheck: "Last successful check",
     sync_missing: "Database missing, using cache", sync_failed: "Sync failed, using cache",
     sync_ambiguous: "Account catalog unclear, using cache", sync_fallback: "Using built-in list",

@@ -30,6 +30,9 @@ test("DSH levels and the wire effort round trip without phantom levels", () => {
     assert.equal(resolveEffort(m, "a", level), wire);
   }
   assert.equal(resolveEffort(m,"a"), "light");
+  const defaults = { reasoningByGroup: { a: { ...m.reasoningByGroup.a, default_level: "high" } } };
+  assert.equal(resolveEffort(defaults, "a"), "high");
+  assert.equal(resolveEffort(defaults, "a", "low"), "light");
   assert.equal(reasoningFieldsFor(m,"b").reasoning, false);
   assert.equal(available(m, "b"), false);
   assert.equal(available({}, "b"), true);
