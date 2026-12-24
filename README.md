@@ -1,6 +1,10 @@
-# DSH Channel Hub 1.2.2
+# DSH Channel Hub 1.2.3
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.2.3 TRAE 模型下架同步
+
+线上目录完整时自动移除不再提供的模型，目录不完整时保留上次可靠结果。
 
 ## 1.2.2 Trae 在线模型同步
 
@@ -36,7 +40,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.2.2.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.2.3.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -49,7 +53,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.2.2.tgz
+  file=dsh-channel-hub-1.2.3.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub

@@ -123,6 +123,7 @@ test("registry discovery keeps visible preset chat models and their per-function
   assert.equal(models[0].supportsImages, true);
   assert.deepEqual(models[0].reasoningByGroup.solo_agent.options, ["high"]);
   assert.deepEqual(registryModels([], cn), []);
+  assert.deepEqual(registryModels([{ function: "solo_agent", config_info_list: [model] }], cn), []);
 });
 
 test("online registry snapshot expires and rejects other products and malformed files", async t => {
