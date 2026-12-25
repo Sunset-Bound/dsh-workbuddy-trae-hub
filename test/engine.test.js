@@ -230,3 +230,33 @@ test("phase timings separate setup, first output, largest stall and finalization
   const r = measureRoute("trae", "phases");
   assert.deepEqual([r.prepare50, r.wait50, r.gap95, r.tail50], [19, 40, 160, 20]);
 });
+
+test("completed Trae streams drain a small trailer without delaying tool delivery", async () => {
+  let cancelCount = 0;
+  let reads = 0;
+  const reader = {
+    async read() {
+      if (++reads === 1) return { done:false, value:Buffer.from(":trailer\n\n") };
+      return { done:true };
+    },
+    async cancel() { cancelCount++; },
+  };
+  const wire = await new Response(stream([output({response:"done"}),done], {reader})).text();
+  assert.equal(parse(wire)[0].choices[0].delta.content, "done");
+  assert.equal(reads,2);
+  assert.equal(cancelCount,0);
+});
+
+test("Trae trailer without EOF is cancelled after delivery", async () => {
+  const gate = Promise.withResolvers();
+  let cancelled = false;
+  const reader = {
+    read: () => gate.promise,
+    async cancel() { cancelled = true; gate.resolve({done:true}); },
+  };
+  const wire = await new Response(stream([output({response:"ok"}),done], {reader})).text();
+  assert.equal(parse(wire).at(-1).choices[0].finish_reason,"stop");
+  assert.equal(cancelled,false);
+  await new Promise(resolve=>setTimeout(resolve,180));
+  assert.equal(cancelled,true);
+});

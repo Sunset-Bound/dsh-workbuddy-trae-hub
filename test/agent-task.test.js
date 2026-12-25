@@ -7,6 +7,7 @@ import {
   createTaskTranslator,
   flattenTaskMessages,
   mergeTaskArguments,
+  prepareTaskHistory,
   sealPayload,
   taskIdentity,
 } from "../lib/providers/trae/agent-task.js";
@@ -288,4 +289,195 @@ test("fallback router switches on 4011, remembers per account and honors opt-out
   const routeOff = createFallbackChatClient({ legacy, task, env });
   const rOff = await routeOff(credB, { fail401: true });
   assert.equal(rOff.ok, false);
+});
+
+test("task errors and EOF never publish buffered tool calls", () => {
+  for (const end of ["", frame("turn_completion", { finish_reason: "error" })]) {
+    const parser = createTaskTranslator({ tools: [{ name: "read" }], explain: String });
+    const events = [...parser.push(Buffer.from(
+      frame("output", { response: "a" }) +
+      frame("tool_call", { toolcall_id: "a", tool_name: "read", arguments: '{"path":"partial' }) + end
+    )), ...parser.end()];
+    assert.equal(events.at(-1).data.finish_reason, "error");
+    assert(!events.some(e => e.data.tool_calls));
+  }
+});
+
+test("parallel image uploads deduplicate within a turn and retain order", async () => {
+  let active = 0, peak = 0, count = 0;
+  const fetch = async (url, init) => {
+    if (url.endsWith("/get_resource_upload_url")) {
+      const id = ++count;
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, id === 1 ? 25 : 1));
+      active--;
+      return Response.json({ store_infos: [{ store_uri: "file" + id }], upload_hosts: ["https://upload.example"] });
+    }
+    if (init.method === "PUT") return new Response("ok");
+    if (url.endsWith("/commit_resource_upload_result")) return Response.json({});
+    const task = unseal({ body: init.body, pin: init.headers["X-Request-Pin"], at: init.headers["X-Requested-At"] });
+    assert.deepEqual(task.user_input.messages.filter(m => m.type === "image").map(m => m.image_id),
+      ["file1", "file2", "file1", "file3", "file4"]);
+    return sse(frame("output", { response: "ok" }) + frame("turn_completion", {}));
+  };
+  const content = [{ type: "text", text: "inspect" }, ...["a","b","a","c","d"].map(id => ({
+    type: "image_url", image_url: { url: "data:image/png;base64," + Buffer.from("parallel-" + id).toString("base64") },
+  }))];
+  const client = createAgentTaskClient({ fetch, explain: String, sanitize: x => x });
+  const result = await client.chatStream(credential, { model: "m", openAIMessages: [{ role: "user", content }] });
+  assert.equal(result.ok, true, result.message);
+  await collectOpenAI(result.response);
+  assert.equal(peak, 3);
+  assert.equal(count, 4);
+});
+
+test("Trae route preference survives client recreation, expires and ignores failed starts", async t => {
+  const { mkdtemp, rm, readdir, readFile, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const home = await mkdtemp(join(tmpdir(), "hub-route-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let legacyCalls = 0, ok = false;
+  const client = () => createFallbackChatClient({
+    home, env: {},
+    legacy: async () => { legacyCalls++; return { ok: false, upstreamCode: 4011 }; },
+    task: { chatStream: async () => ({ ok, status: ok ? 200 : 403 }) },
+  });
+  const route = client();
+  await route(credential, {});
+  assert.deepEqual(await readdir(home), []);
+  ok = true;
+  await route(credential, {});
+  assert.equal(legacyCalls, 2);
+  await t.waitFor(async () => {
+    const [file] = await readdir(home);
+    assert.match(file, /^\.hub-trae-route-[0-9a-f]{64}$/);
+    assert(Number(await readFile(join(home, file), "utf8")) > Date.now());
+  });
+  await client()(credential, {});
+  assert.equal(legacyCalls, 2);
+  await writeFile(join(home, (await readdir(home))[0]), "1");
+  ok = false;
+  await client()(credential, {});
+  assert.equal(legacyCalls, 3);
+});
+
+test("a broken parallel tool batch is never partially dispatched", () => {
+  for (const [tool_name, args, reason] of [
+    ["lookup", '{"key":', "stop"],
+    ["not_declared", '{"key":"x"}', "stop"],
+    ["lookup", '{"key":"x"}', "max_tokens"],
+    ["run_mcp", '{"tool_name":"lookup","args":"{\\"key\\":"}', "stop"],
+  ]) {
+    const parser = createTaskTranslator({ tools: [{ name: "lookup" }], explain: String });
+    const events = parser.push(Buffer.from(
+      frame("tool_call", { toolcall_id: "a", tool_name: "lookup", arguments: '{"key":"good"}' }) +
+      frame("tool_call", { toolcall_id: "b", tool_name, arguments: args }) +
+      frame("turn_completion", { finish_reason: reason })
+    ));
+    assert.equal(events.at(-1).data.finish_reason, "error");
+    assert(!events.some(e => e.data.tool_calls));
+  }
+});
+
+test("parallel tool fragments keep their indexes across split metadata and UTF-8", () => {
+  const parser = createTaskTranslator({ tools: [{ name: "lookup" }], explain: String });
+  const wire =
+    frame("tool_call", { toolcall_id: "a", tool_name: "lookup", index: 0, arguments: '{"key":"' }) +
+    frame("tool_call", { toolcall_id: "b", tool_name: "lookup", index: 1, arguments: '{"key":"' }) +
+    frame("tool_call", { index: 1, arguments: '乙🌱"}' }) +
+    frame("tool_call", { index: 0, arguments: '甲"}' }) + frame("turn_completion", {});
+  const events = [];
+  for (const b of Buffer.from(wire)) events.push(...parser.push(Buffer.of(b)));
+  const calls = events[0].data.tool_calls;
+  assert.deepEqual(calls.map(c => [c.id, JSON.parse(c.function.arguments).key]), [["a","甲"],["b","乙🌱"]]);
+  // The OpenAI layer maps a successful batch to tool_calls.
+  assert.equal(events.at(-1).data.finish_reason, "stop");
+});
+
+test("the history budget excludes uploaded bytes and unsent reasoning, preserving latest tools", () => {
+  const image = { type: "image_url", image_url: { url: "data:image/png;base64," + "AAAA".repeat(10000) } };
+  const messages = [
+    { role: "system", content: "rules" },
+    { role: "user", content: [image, { type: "text", text: "inspect" }] },
+    { role: "assistant", reasoning_content: "x".repeat(60000), tool_calls: [{ id: "k", function: { name: "find", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "k", content: "early-" + "x".repeat(30000) + "-end" },
+    { role: "assistant", tool_calls: [{ id: "n", function: { name: "find", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "n", content: "latest" },
+  ];
+  assert.equal(prepareTaskHistory(messages, 40000).messages, messages);
+  const copy = prepareTaskHistory(messages, 4096).messages;
+  assert.equal(copy[1].content[0], image);
+  assert.match(copy[3].content, /^early-[\s\S]*省略[\s\S]*-end$/);
+  assert.equal(copy[5].content, "latest");
+  assert.equal(copy[4].tool_calls[0].id, "n");
+  assert.equal(messages[3].content.length, 30010);
+});
+
+test("escape-heavy histories fit the final task body before exactly one inference", async () => {
+  let posts = 0, compacted;
+  const original = "head" + '\\'.repeat(420000) + "tail";
+  const client = createAgentTaskClient({
+    fetch: async (_, init) => {
+      posts++;
+      assert(Buffer.byteLength(init.body) < 8 * 1024 * 1024);
+      const task = unseal({ body: init.body, pin: init.headers["X-Request-Pin"], at: init.headers["X-Requested-At"] });
+      const prompt = task.user_input.messages[0].text_content;
+      assert(prompt.includes("省略") && prompt.includes("head") && prompt.includes("tail"));
+      return sse(frame("output", {response:"ok"}) + frame("turn_completion", {}));
+    }, explain: String, sanitize: x => x,
+  });
+  const result = await client.chatStream(credential, { model: "m", openAIMessages: [
+    {role:"user",content:"inspect"}, {role:"tool",tool_call_id:"id",content:original}
+  ] }, undefined, undefined, r => { compacted = r; });
+  assert.equal(result.ok, true, result.message);
+  await collectOpenAI(result.response);
+  assert.equal(posts, 1);
+  assert(compacted.after < compacted.before);
+});
+
+
+test("valid tools finish without optional billing, missing required fields fail closed", async () => {
+  let billed = false;
+  for (const args of [{step: 7}, {}]) {
+    const client = createAgentTaskClient({
+      fetch: async () => sse(
+        frame("tool_call", {toolcall_id:"step7",tool_name:"lookup",arguments:args}) +
+        frame("token_usage", {prompt_tokens:30,completion_tokens:5}) +
+        frame("turn_completion", {})
+      ),
+      explain: String, sanitize: x => x,
+      settleCache: async usage => { billed = true; return usage; },
+    });
+    const result = await client.chatStream(credential, {
+      model:"m", openAIMessages:[{role:"user",content:"step"}],
+      tools:[{type:"function",function:{name:"lookup",parameters:{type:"object",required:["step"]}}}],
+    });
+    assert.equal(result.ok, "step" in args);
+    if (!result.ok) continue;
+    const frames = await collectOpenAI(result.response);
+    assert.equal(frames.at(-1).choices[0].finish_reason, "tool_calls");
+    assert.equal(frames.at(-1).usage.completion_tokens, 5);
+    assert.equal(frames[0].choices[0].delta.tool_calls[0].function.arguments, '{"step":7}');
+  }
+  assert.equal(billed, false);
+});
+
+test("session binding survives history rotation and isolates identical opening prompts", async () => {
+  const ids = [];
+  const client = createAgentTaskClient({
+    fetch: async (_, init) => {
+      const task = unseal({ body: init.body, pin: init.headers["X-Request-Pin"], at: init.headers["X-Requested-At"] });
+      assert(!JSON.stringify(task).includes("local-fixture"));
+      ids.push(task.conversation_id);
+      return sse(frame("output", {response:"ok"}) + frame("turn_completion", {}));
+    }, explain: String, sanitize: x => x,
+  });
+  for (const [localSession,content] of [["local-fixture-1","hello"],["local-fixture-2","hello"],["local-fixture-1","summary"]]) {
+    const result = await client.chatStream(credential, { model:"m",localSession,openAIMessages:[{role:"user",content}] });
+    assert(result.ok);
+    await collectOpenAI(result.response);
+  }
+  assert.notEqual(ids[0],ids[1]);
+  assert.equal(ids[0],ids[2]);
 });

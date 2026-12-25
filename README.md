@@ -1,6 +1,31 @@
-# DSH Channel Hub 1.2.5
+# DSH Channel Hub 1.4.1
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.1 长间隔连接与工具参数
+
+WorkBuddy 和 Trae 的标准聊天地址使用专用连接池，空闲连接最多保留 90 秒。服务器可提前关闭连接。插件不发保活聊天、不重放请求。检测到代理环境变量或非默认类型的宿主调度器时沿用宿主网络。自定义网络环境可在启动前设置 DSH_HUB_CHAT_POOL=0 关闭专用连接池。
+
+Trae 任务流兼容累计 JSON 前缀和分次发送的 MCP 参数对象，参数类型冲突时停止提交。
+
+## 1.4.0 长对话和连续工具调用
+
+- Trae 任务通道优先使用宿主会话 ID 派生对话标识，避免同名开场白串线，历史压缩后仍能保持关联。没有会话 ID 时沿用首条用户消息。
+- 任务通道为已上传图片和未发送的推理内容单独计量。转义后仍超限时，在本地精简可缩短的历史再检查。严格模式仍拒绝超限请求。
+- 工具调用按 ID 和索引组合参数。任务异常中止、参数解析失败、缺少顶层必填字段或工具名未声明时，整批拒绝。工具轮次沿用流内用量，跳过额外账单查询，缓存明细可能不完整。
+- WorkBuddy 先转发再统计。收到结束标记立即结束下游响应，后台最多再等 120 毫秒接收 HTTP 结束信号，增加连接复用机会。Trae 成功结束后也会限时读取少量尾部数据，异常和主动取消立即停止。
+
+详见[验证方法与边界](docs/PERFORMANCE.md#140-长对话和连接复用)。
+
+## 1.3.1 Trae 通道和收尾延迟
+
+任务通道接收首段成功后，按账号和网关记住选择 6 小时。临时记录使用摘要文件名，只写到期时间。可选账单补查限时 150 毫秒，超时后同一凭据暂停补查 60 秒，可能缺少延迟入账的缓存数据。WorkBuddy 仅在模型声明支持 low 且不支持 light 时转换该参数。
+
+## 1.3.0 流式输出与断流处理
+
+Trae 首段立即发送。同一网络包中相邻的正文或思考片段分别合并，减少转码和界面更新。任务通道同一轮最多并发上传三张不同图片，保留原顺序。任务中断时丢弃尚未发出的工具调用。
+
+WorkBuddy 支持多行 SSE 和不同换行格式。若连接正常关闭却缺少结束标记和结束原因，会追加明确的错误事件。两个渠道读取网关错误正文最多等待 1.5 秒。无需新增配置。详见[离线测试方法](docs/PERFORMANCE.md#130-离线流式基准)。
 
 ## 1.2.5 WorkBuddy 与 Trae 自动续期
 
@@ -8,7 +33,7 @@ DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿�
 
 ## 1.2.4 Trae 4011 自动切换任务通道
 
-若 Trae 渠道报 `4011`（`access_rejected [U002]`）或被界面显示为「API 密钥无效」，但渠道中心显示已登录、积分正常，那是上游从 2026-12-21 起对部分账号的 `llm_utils_chat` 通道拦截，重新登录无法解决。本版在收到该 4011 时自动改用官方客户端同款的 `create_agent_task` 任务通道，并在本次运行内记住该账号后续直接走任务通道。支持流式正文与思考链、工具调用、思考档位和图片上传。环境变量 `DSH_TRAE_AGENT_TASK=1` 可强制只走任务通道，`=0` 可关闭自动切换。
+若 Trae 渠道报 `4011`（`access_rejected [U002]`）或被界面显示为「API 密钥无效」，但渠道中心显示已登录、积分正常，那是上游从 2026-12-21 起对部分账号的 `llm_utils_chat` 通道拦截，重新登录无法解决。本版在收到该 4011 时自动改用官方客户端同款的 `create_agent_task` 任务通道，并在有效期内记住该账号后续直接走任务通道。支持流式正文与思考链、工具调用、思考档位和图片上传。环境变量 `DSH_TRAE_AGENT_TASK=1` 可强制只走任务通道，`=0` 可关闭自动切换。
 
 ## 1.2.3 TRAE 模型下架同步
 
@@ -48,7 +73,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.2.4.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.1.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -61,7 +86,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.2.4.tgz
+  file=dsh-channel-hub-1.4.1.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub

@@ -115,6 +115,7 @@ test("complete WorkBuddy DONE frame drains once even when upstream never closes"
   }));
   await finished;
   assert.deepEqual(Buffer.concat(data), Buffer.from(wire));
+  await new Promise(resolve => setTimeout(resolve, 180));
   assert.ok(cancelled);
   assert.equal(performanceSnapshot()[0].last, "ok");
 });

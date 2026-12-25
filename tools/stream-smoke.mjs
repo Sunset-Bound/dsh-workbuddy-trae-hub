@@ -111,8 +111,9 @@ try {
   console.log("PASS: both providers respect Retry-After and redact bearer errors");
   for (const wb of [true, false]) {
     const providerId = wb ? "workbuddy1" : "trae";
+    // This loop changes the fixture response after client creation.
     const client = wb ? new WorkBuddyClient({ resolveChatIdentity: async () => { throw Error("fixture"); } })
-      : createTraeClient({});
+      : createTraeClient({ fetch: (...args) => globalThis.fetch(...args) });
     const shim = (wb ? createWorkBuddyShim : createTraeShim)({ ...options, client, providerId });
     let calls = 0, sent;
     globalThis.fetch = async (_, init) => {
