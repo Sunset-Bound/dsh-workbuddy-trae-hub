@@ -1,6 +1,12 @@
-# DSH Channel Hub 1.4.2
+# DSH Channel Hub 1.4.3
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.3 Trae 网页搜索参数修复
+
+当 Trae 分批返回多条搜索词，并用空字符串占位时，按位置合并已有内容，避免丢失前面的搜索词。沿用本地改造版的任务请求头和 403 错误处理。
+
+[下载 v1.4.3 安装包和校验文件](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/tag/v1.4.3)
 
 ## 1.4.2 Trae 访问被拒时保留 HTTP 403
 
@@ -79,7 +85,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.2.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.3.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -92,7 +98,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.2.tgz
+  file=dsh-channel-hub-1.4.3.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
