@@ -81,6 +81,34 @@ try {
       await shim.close();
     }
   }
+  {
+    const client = createTraeClient({
+      fetch: async () => Response.json({ code: 4011, message: "access_rejected [U002] private-detail" }, { status: 403 }),
+    });
+    const providerId = "trae403";
+    const shim = createTraeShim({ ...options, client, providerId });
+    try {
+      await shim.ready;
+      const response = await nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
+        method: "POST",
+        headers: { authorization: "Bearer " + shim.token(), "content-type": "application/json" },
+        body: JSON.stringify({ model: "mock", messages: [{ role: "user", content: "test" }] }),
+        signal: AbortSignal.timeout(4000),
+      });
+      assert.equal(response.status, 403);
+      const { error } = await response.json();
+      assert.equal(error.code, "trae_access_denied");
+      assert.equal(error.type, error.code);
+      assert.match(error.message, /HTTP 403.*U002/);
+      assert.doesNotMatch(error.message, /private-detail/);
+      const row = performanceSnapshot().find((r) => r.provider === providerId);
+      assert.equal(row.last, "upstream");
+      assert.equal(row.active, 0);
+      console.log("PASS: Trae returns 403 / U002 without triggering rate-limit or login cooldown");
+    } finally {
+      await shim.close();
+    }
+  }
   const { D: WorkBuddyClient } = await import("../lib/providers/workbuddy/variants-CnrmSn0Q.js");
   globalThis.fetch = async () => new Response("Bearer fixture-private-value", {
     status: 429, headers: { "Retry-After": "127" },

@@ -195,6 +195,36 @@ test("task client uploads current images and embeds image_id parts", async () =>
   assert.ok(seenUrls.some((u) => u.endsWith("/get_resource_upload_url")));
 });
 
+test("task client distinguishes HTTP 403 / 4011 / U002 from rate limits and login errors", async () => {
+  const denied = "access_rejected [U002]";
+  async function request(status, error) {
+    const client = createAgentTaskClient({
+      fetch: async () => Response.json(error, { status, headers: { "Retry-After": "37" } }),
+    });
+    const result = await client.chatStream(credential, {
+      model: "mock", openAIMessages: [{ role: "user", content: "test" }],
+    }, AbortSignal.timeout(5000));
+    assert.equal(result.ok, false);
+    return result;
+  }
+  const blocked = await request(403, { code: 4011, message: denied + " private-detail" });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.kind, "trae_access_denied");
+  assert.equal(blocked.upstreamCode, 4011);
+  assert.match(blocked.message, /HTTP 403.*U002/);
+  assert.doesNotMatch(blocked.message, /private-detail/);
+  assert.equal(blocked.retryMs, undefined);
+  const nested = await request(403, { error: { code: "4011", message: "ACCESS_REJECTED[U002]" } });
+  assert.equal(nested.kind, "trae_access_denied");
+  const limited = await request(429, { code: 4011, message: denied });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.kind, "rate_limit");
+  assert.equal(limited.retryMs, 37000);
+  assert.equal((await request(403, { code: 4011, message: "other" })).kind, "rate_limit");
+  assert.equal((await request(403, { code: 4000, message: denied })).kind, "upstream");
+  assert.equal((await request(401, { message: "expired" })).kind, "auth");
+});
+
 test("task client rotates conversation_id once when task answers 4011 before output", async () => {
   const convIds = [];
   let n = 0;

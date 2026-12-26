@@ -1,6 +1,12 @@
-# DSH Channel Hub 1.4.1
+# DSH Channel Hub 1.4.2
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.2 Trae 访问被拒时保留 HTTP 403
+
+Trae 任务接口同时返回 HTTP 403、业务码 `4011` 和 `access_rejected [U002]` 时，客户端现在会收到 HTTP 403 和 `trae_access_denied`。请核对该渠道的访问权限。此错误不再误报为 429 限流，也不会被记为登录失效。
+
+[下载 v1.4.2 安装包和校验文件](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/tag/v1.4.2)，按下方「安装与升级」操作即可，无需另跑补丁。新版保留真实 429 的处理方式，不会解除服务端访问限制。
 
 ## 1.4.1 长间隔连接与工具参数
 
@@ -73,7 +79,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.1.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.2.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -86,7 +92,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.1.tgz
+  file=dsh-channel-hub-1.4.2.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
