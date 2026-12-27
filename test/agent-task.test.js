@@ -569,3 +569,59 @@ test("Trae respects cancellation during backoff and never replays an open stream
     assert.equal(calls, 1);
   }
 });
+
+test("Trae keeps a successful smaller budget only for the same session, model and account", async () => {
+  const sizes = [50614, 14704, 18696, 13913, 20577, 11845];
+  const messages = sizes.map((n, i) => ({ role: "tool", tool_call_id: String(i), content: "x".repeat(n) }));
+  const body = { model: "demo", localSession: "sessionA", openAIMessages: messages,
+    get messages() { return this.openAIMessages; } };
+  const seen = [];
+  const route = createFallbackChatClient({
+    env: { DSH_TRAE_AGENT_TASK: "0" },
+    legacy: async (_, input) => {
+      seen.push(input.messages);
+      return seen.length === 1 ? { ok: false, kind: "upstream", status: 504 } : { ok: true };
+    },
+  });
+  const user = {userId: "a"};
+  await route(user, body);
+  await route(user, body);
+  await route({userId: "b"}, body);
+  body.localSession = "sessionB";
+  await route(user, body);
+  body.localSession = "sessionA";
+  body.model = "other";
+  await route(user, body);
+  assert.equal(seen.length, 6);
+  assert.equal(seen[0], messages);
+  assert.ok(JSON.stringify(seen[1]).length < 100000);
+  assert.deepEqual(seen[1], seen[2]);
+  assert.deepEqual(seen[1].at(-1), messages.at(-1));
+  for (const input of seen.slice(3)) assert.equal(input, messages);
+  assert.deepEqual(messages.map(m => m.content.length), sizes);
+});
+
+test("Trae shortens even one huge tool result without losing images, instructions, IDs or UTF-8", async () => {
+  const {compactToolText} = await import("../lib/providers/trae/gateway-retry.js");
+  const text = "start" + "测试🌱".repeat(65000) + "end";
+  const image = {type:"image_url", image_url:{url:"data:image/png;base64,AAAA"}};
+  const input = [{role:"system", content:text}, {role:"user", content:text},
+    {role:"assistant", tool_calls:[{id:"id"}]},
+    {role:"tool", tool_call_id:"id", content:[image,{type:"text", text}]}];
+  const output = compactToolText(input, 96 * 1024);
+  assert.equal(input[3].content[1].text, text);
+  assert.deepEqual(output.slice(0,3), input.slice(0,3));
+  assert.equal(output[3].tool_call_id, "id");
+  assert.equal(output[3].content[0], image);
+  const short = output[3].content[1].text;
+  assert.ok(short.isWellFormed() && Buffer.byteLength(short) < 96 * 1024);
+  assert.match(short, /^start.*省略.*end$/s);
+  const before = process.env.DSH_HUB_CONTEXT_MODE;
+  try {
+    process.env.DSH_HUB_CONTEXT_MODE = "strict";
+    assert.equal(compactToolText(input, 96 * 1024), input);
+  } finally {
+    if (before === undefined) delete process.env.DSH_HUB_CONTEXT_MODE;
+    else process.env.DSH_HUB_CONTEXT_MODE = before;
+  }
+});

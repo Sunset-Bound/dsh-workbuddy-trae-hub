@@ -1,6 +1,14 @@
-# DSH Channel Hub 1.4.3
+# DSH Channel Hub 1.4.4
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.4 Trae 网关超时恢复
+
+收到 HTTP 504 且尚未打开响应流时，插件在原有超时期限内重试一次。重试时优先缩短较早的工具输出，保留开头、结尾和省略标记。单条过长的工具结果也可能被缩短，必要时请分段重读。原始会话记录保持不变。
+
+成功恢复后，有会话标识的请求会按账号、模型和会话暂存较小的工具文本预算 15 分钟。严格模式保留完整文本。已开始的响应不会重放，403 访问拒绝和 429 限流不会触发这项重试。上游持续超时仍会返回错误。
+
+[下载 v1.4.4 安装包和校验文件](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/tag/v1.4.4)
 
 ## 1.4.3 Trae 网页搜索参数修复
 
@@ -85,7 +93,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.3.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.4.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -98,7 +106,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.3.tgz
+  file=dsh-channel-hub-1.4.4.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
