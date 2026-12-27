@@ -4,6 +4,7 @@ import {
   SCRUB_MODES,
   normalizeScrubMode,
   scrubText,
+  prepareTraePrompt,
   scrubChatPayload,
   sessionSeedOf,
   deriveConversationId,
@@ -198,4 +199,26 @@ test("conversationHeaders balances seeded and unseeded calls and bounds the root
   const roots = new Map();
   for (let index = 0; index < 600; index += 1) conversationHeaders(`seed-${index}`, roots);
   assert.ok(roots.size <= 512);
+});
+
+test("Trae preserves original messages and arguments across both routes", () => {
+  const input = {
+    messages: [
+      {role:"system", content:IDENTITY},
+      {role:"developer", content:[{type:"text", text:TOKENS}]},
+      {role:"user", content:IDENTITY},
+      {role:"assistant", tool_calls:[{function:{arguments:'{"id": 9007199254740993}'}}]},
+      {role:"tool", content:VENDOR}
+    ],
+    tools:[{function:{name:"echo",description:HOST}}]
+  };
+  const before = structuredClone(input);
+  for (const mode of SCRUB_MODES) {
+    const out = prepareTraePrompt(input,mode);
+    assert.equal(out.messages[0].content,mode==="off"?IDENTITY:scrubText(IDENTITY,mode));
+    assert.equal(out.messages[1].content[0].text,scrubText(TOKENS,mode));
+    assert.deepEqual(out.messages.slice(2),before.messages.slice(2));
+    assert.equal(out.tools[0].function.description,mode==="strict"?scrubText(HOST,mode):HOST);
+    assert.deepEqual(input,before);
+  }
 });

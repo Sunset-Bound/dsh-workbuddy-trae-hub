@@ -267,3 +267,16 @@ test("snapshot cache isolates consumers and updates active counts and cooldown b
   assert.equal(performanceSnapshot(300099)[0].health,"cooldown");
   assert.equal(performanceSnapshot(300100)[0].health,"degraded");
 });
+
+test("live stages are independent, and cancellation removes only its own request", () => {
+  const a = startMeasurement("trae","demo",10);
+  const b = startMeasurement("trae","demo",20);
+  assert.equal(performanceSnapshot()[0].live.phase,"waiting");
+  a.content(40,"thinking");
+  b.content(50,"tools");
+  assert.equal(performanceSnapshot()[0].live.phase,"thinking");
+  a.finish("cancelled");
+  assert.equal(performanceSnapshot()[0].live.phase,"tools");
+  b.finish("cancelled");
+  assert.deepEqual(performanceSnapshot(),[]);
+});

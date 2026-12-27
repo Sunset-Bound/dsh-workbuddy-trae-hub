@@ -1,6 +1,16 @@
-# DSH Channel Hub 1.4.5
+# DSH Channel Hub 1.4.6
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.6 流式输出与实时状态
+
+性能页新增「只看进行中」，显示等待首段、推理、正文输出和工具调用阶段，以及已用时间和距上次输出的时间。同一模型有多个请求时显示等待最久的一条。
+
+Trae 和 WorkBuddy 在完整 SSE 帧之间发送空闲保活注释，保活不延长模型超时。普通文本收到 stop 后若连接未关闭，最多等 3 秒接收用量信息。保留已输出内容，发生中断时不重放请求。
+
+Trae 与 WorkBuddy 共用系统提示清洗设置，保留用户输入、工具返回和历史调用参数。
+
+[下载 v1.4.6 安装包和校验文件](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/tag/v1.4.6)
 
 ## 1.4.5 Trae 路由与 WorkBuddy 消息保真
 
@@ -101,7 +111,7 @@ Trae 使用新的流式转换器，首段直接发出，后续仅合并本次已
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.5.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.6.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -114,7 +124,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.5.tgz
+  file=dsh-channel-hub-1.4.6.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub

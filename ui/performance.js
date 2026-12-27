@@ -4,6 +4,7 @@ export function createPerformanceView(react, S) {
     const [rows, setRows] = react.useState(null);
     const [error, setError] = react.useState(false);
     const [filter, setFilter] = react.useState("");
+    const [activeOnly, setActiveOnly] = react.useState(false);
     const [issues, setIssues] = react.useState(false);
     const [sort, setSort] = react.useState("recent");
     const [history, setHistory] = react.useState(false);
@@ -83,7 +84,7 @@ export function createPerformanceView(react, S) {
       (r.provider + " " + r.model).toLowerCase().includes(filter.trim().toLowerCase()),
     );
     const unhealthy = filtered.filter((r) => r.health === "cooldown" || r.health === "degraded");
-    const matches = issues ? unhealthy : filtered;
+    const matches = activeOnly && !history ? filtered.filter(r => r.active) : issues ? unhealthy : filtered;
     const totals = filtered.reduce((a, r) => ({
       active: a.active + (r.active || 0),
       requests: a.requests + (r.requests || 0),
@@ -202,15 +203,20 @@ export function createPerformanceView(react, S) {
         cell(t("perfSuccess"), totals.successes + " / " + totals.requests),
         cell(t("perfActive"), totals.active),
         cell(t("perfGroups"), unhealthy.length + " / " + filtered.length)),
+      !history && (data.length > 0 || activeOnly) && h("button", {
+        type:"button", "aria-pressed":activeOnly, style:{...S.chip,justifySelf:"start",
+          ...(activeOnly ? {background:"rgba(33,152,135,.18)"} : {})},
+        onClick:()=>{setActiveOnly(!activeOnly);setIssues(false);}
+      },t("perfLiveOnly")+" · "+totals.active),
       (data.length > 0 || issues) && h("label", { style: { fontSize: 12, cursor: "pointer" } },
-        h("input", { type: "checkbox", checked: issues, onChange: (e) => setIssues(e.target.checked) }),
+        h("input", { type: "checkbox", checked: issues, onChange: (e) => {setIssues(e.target.checked);setActiveOnly(false);} }),
         t("perfIssues")),
       error && !history ? h("div", { role: "alert" }, t("loadFailed")) : null,
       !matches.length && (!error || history)
         ? h(
             "div",
             { style: { ...S.muted, padding: "20px 0" } },
-            t(!rows && !history ? "loading" : filter || issues ? "perfNoMatch" : "perfEmpty"),
+            t(!rows && !history ? "loading" : filter || issues || (activeOnly && !history) ? "perfNoMatch" : "perfEmpty"),
           )
         : null,
       ...matches.map((r) =>
@@ -220,6 +226,12 @@ export function createPerformanceView(react, S) {
             key: r.provider + "|" + r.model,
             style: { border: "1px solid rgba(130,140,150,.32)", borderRadius: 12, padding: 12 },
           },
+          !history && !error && r.live && h("div", {style:{display:"flex",gap:8,flexWrap:"wrap",
+            fontSize:12,padding:"7px 10px",marginBottom:8,borderRadius:7,
+            background:r.live.idle>=15000?"rgba(226,155,44,.16)":"rgba(33,152,135,.12)",fontVariantNumeric:"tabular-nums"}},
+            h("strong",null,t("perfStage_"+r.live.phase)), t("perfElapsed")+" "+Math.floor(r.live.elapsed/1000)+" s",
+            r.live.phase!=="waiting" && t("perfQuiet")+" "+Math.floor(r.live.idle/1000)+" s",
+            r.active>1 && t("perfLongest")),
           h(
             "div",
             { style: { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },

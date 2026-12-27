@@ -112,3 +112,83 @@ test("a stalled optional billing lookup cools only its own account", async () =>
     else process.env.DSH_CHANNEL_HUB_BILLING = previous;
   }
 });
+
+test("idle SSE comments cannot reset a stalled response or replay a partial answer", async () => {
+  const chunks = [];
+  let cancelled = false;
+  const res = new Writable({write(b, _, cb){chunks.push(b);cb();}});
+  res.writeHead = res.flushHeaders = () => {};
+  const flow = startStream(res,"workbuddy1","idle",performance.now(),{first:500,idle:130,heartbeat:10});
+  const line = 'data: {"choices":[{"delta":{"content":"你好"}}]}\r\n\r\n';
+  flow.pipe(new ReadableStream({
+    start(c){ c.enqueue(Buffer.from(line.slice(0,-1)));c.enqueue(Buffer.from("\n")); },
+    cancel(){cancelled=true;}
+  }));
+  await Promise.all([finished(res), wait(160)]);
+  const text=Buffer.concat(chunks).toString();
+  assert.ok(text.startsWith(line));
+  assert.match(text,/: keep-alive/);
+  assert.match(text,/idle_timeout/);
+  assert.equal(text.split("你好").length,2);
+  assert.ok(cancelled);
+  assert.ok(flow.signal.aborted);
+});
+
+test("no heartbeat inside split UTF-8 or after a terminal event", async () => {
+  const wire = Buffer.from('data: {"choices":[{"delta":{"content":"中文🌱"}}]}\n\ndata: [DONE]\n\n');
+  const pos = wire.indexOf("🌱")+2;
+  const parts = [];
+  const res = new Writable({highWaterMark:1,write(chunk,_,cb){parts.push(chunk);setImmediate(cb);}});
+  res.writeHead = res.flushHeaders = () => {};
+  const flow = startStream(res,"workbuddy1","split",performance.now(),{first:500,idle:500,heartbeat:5});
+  flow.pipe(new ReadableStream({async start(c){
+    c.enqueue(wire.subarray(0,pos));
+    await wait(45);
+    c.enqueue(wire.subarray(pos));c.close();
+  }}));
+  await finished(res);
+  assert.deepEqual(Buffer.concat(parts),wire);
+});
+
+test("long stream preserves order and bytes under downstream backpressure", async () => {
+  const count=8192;
+  const head=Array.from({length:count},(_,i)=>'data: {"choices":[{"delta":{"content":"字🌱'+i+'"}}]}\n\n');
+  const expected=Buffer.from(head.join("")+"data: [DONE]\n\n");
+  const received=[];
+  const res=new Writable({highWaterMark:128,write(chunk,_,cb){received.push(chunk);setImmediate(cb);}});
+  res.flushHeaders=res.writeHead=()=>{};
+  let offset=0;
+  startStream(res,"workbuddy1","long",performance.now()).pipe(new ReadableStream({pull(c){
+    if(offset>=expected.length)return c.close();
+    c.enqueue(expected.subarray(offset,offset+317));offset+=317;
+  }}));
+  await finished(res);
+  assert.deepEqual(Buffer.concat(received),expected);
+});
+
+test("a completed text response can release an open socket after delayed usage", async () => {
+  const text = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n';
+  const usage = 'data: {"choices":[],"usage":{"completion_tokens":1}}\n\n';
+  let wire="", cancelled=false;
+  const target = new Writable({write(chunk,_,cb){wire+=chunk;cb();}});
+  target.writeHead=target.flushHeaders=()=>{};
+  startStream(target,"workbuddy1","stop",performance.now(),{first:500,idle:500,trailer:40}).pipe(
+    new ReadableStream({async start(c){
+      c.enqueue(Buffer.from(text));
+      await wait(5);
+      c.enqueue(Buffer.from(usage));
+    }, cancel(){cancelled=true;}})
+  );
+  await Promise.all([finished(target),wait(80)]);
+  assert.equal(wire,text+usage);
+  assert.ok(cancelled);
+});
+
+test("tool calls and multiple choices do not use the short text grace period", () => {
+  for (const choices of [[{delta:{tool_calls:[{}]},finish_reason:"stop"}],
+    [{finish_reason:"stop"},{delta:{content:"still writing"}}],[{finish_reason:"tool_calls"}]]) {
+    const observer=observeSse({content(){}},()=>{});
+    observer.push(Buffer.from("data: "+JSON.stringify({choices})+"\n\n"));
+    assert.equal(observer.plainStop,false);
+  }
+});
