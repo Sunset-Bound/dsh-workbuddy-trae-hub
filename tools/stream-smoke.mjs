@@ -81,11 +81,18 @@ try {
       await shim.close();
     }
   }
-  {
-    const client = createTraeClient({
-      fetch: async () => Response.json({ code: 4011, message: "access_rejected [U002] private-detail" }, { status: 403 }),
-    });
-    const providerId = "trae403";
+  // No product on the credential: exercise legacy routing, including the first SSE error.
+  const denied = { code: 4011, message: "access_rejected [U002] private-detail" };
+  for (const [providerId, reply, reason] of [
+    ["trae403", () => Response.json(denied, { status: 403 }), /HTTP 403.*U002/],
+    ["traeForbidden", () => new Response("private-detail", { status: 403 }), /HTTP 403/],
+    ["traeSseDenied", () => new Response("event: error\ndata: " + JSON.stringify(denied) + "\n\n"), /响应内拒绝.*U002/],
+  ]) {
+    let calls = 0;
+    const client = createTraeClient({ fetch: async () => {
+      calls++;
+      return reply();
+    } });
     const shim = createTraeShim({ ...options, client, providerId });
     try {
       await shim.ready;
@@ -99,12 +106,13 @@ try {
       const { error } = await response.json();
       assert.equal(error.code, "trae_access_denied");
       assert.equal(error.type, error.code);
-      assert.match(error.message, /HTTP 403.*U002/);
+      assert.match(error.message, reason);
+      assert.equal(calls, 1, "access denial must not trigger retry or fallback");
       assert.doesNotMatch(error.message, /private-detail/);
       const row = performanceSnapshot().find((r) => r.provider === providerId);
       assert.equal(row.last, "upstream");
       assert.equal(row.active, 0);
-      console.log("PASS: Trae returns 403 / U002 without triggering rate-limit or login cooldown");
+      console.log("PASS:", providerId, "returns 403 without retry or fallback");
     } finally {
       await shim.close();
     }

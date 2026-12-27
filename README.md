@@ -1,6 +1,10 @@
-# DSH Channel Hub 1.4.6
+# DSH Channel Hub 1.4.7
 
 DeepSeek Harness 的本地渠道中心，统一管理 WorkBuddy 和 Trae。沿用插件包名 `dsh-channel-hub`、运行时标识 `dsh-connect` 与第 1 版注册表。非官方社区项目，按 MIT 许可证分发。
+
+## 1.4.7 Trae 旧通道拒绝提示修复
+
+Trae 旧通道收到 HTTP 403 或首个流式错误明确包含 access_rejected 时，返回 403 和 trae_access_denied。避免误报网关故障、登录失效或限流。真实的 429 仍按原规则处理。
 
 ## 1.4.6 流式输出与实时状态
 
@@ -161,6 +165,8 @@ dsh plugin --profile $target list dsh-channel-hub
 npm ci --ignore-scripts
 npm test
 npm run check
+# 发布前按 .github/workflows/ci.yml 的 host 步骤安装隔离宿主依赖，
+# 设置 HUB_HOST_FIXTURE 指向该目录。release 会自动运行 smoke。
 npm run release
 ```
 
