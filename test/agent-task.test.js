@@ -220,8 +220,8 @@ test("task client distinguishes HTTP 403 / 4011 / U002 from rate limits and logi
   assert.equal(limited.status, 429);
   assert.equal(limited.kind, "rate_limit");
   assert.equal(limited.retryMs, 37000);
-  assert.equal((await request(403, { code: 4011, message: "other" })).kind, "rate_limit");
-  assert.equal((await request(403, { code: 4000, message: denied })).kind, "upstream");
+  assert.equal((await request(403, { code: 4011, message: "other" })).kind, "trae_access_denied");
+  assert.equal((await request(403, { code: 4000, message: denied })).kind, "trae_access_denied");
   assert.equal((await request(401, { message: "expired" })).kind, "auth");
 });
 
@@ -232,7 +232,7 @@ test("task client rotates conversation_id once when task answers 4011 before out
     const task = unseal({ body: init.body, pin: init.headers["X-Request-Pin"], at: init.headers["X-Requested-At"] });
     convIds.push(task.conversation_id);
     n++;
-    if (n === 1) return sse(frame("error", { code: 4011, message: "access_rejected [U002]" }));
+    if (n === 1) return sse(frame("error", { code: 4011, message: "conversation unavailable" }));
     return sse(frame("thought", { reasoning_content: "", thought: "OK" }) + frame("turn_completion", { task_completion: true }));
   };
   const client = createAgentTaskClient({ fetch: fetchMock, explain: (x) => x, sanitize: (x) => x });
@@ -283,7 +283,7 @@ test("fallback router switches on 4011, remembers per account and honors opt-out
   const env = {};
   const legacy = async (_c, body) => {
     calls.push("legacy:" + _c.userId);
-    return body.fail401 ? { ok: false, status: 403, upstreamCode: 4011, kind: "upstream", message: "4011" } : { ok: true };
+    return body.fail401 ? { ok: false, status: 502, upstreamCode: 4011, kind: "upstream", message: "4011" } : { ok: true };
   };
   const task = {
     chatStream: async (c) => {
@@ -361,12 +361,13 @@ test("parallel image uploads deduplicate within a turn and retain order", async 
   assert.equal(count, 4);
 });
 
-test("Trae route preference survives client recreation, expires and ignores failed starts", async t => {
+test("Trae Solo route preference survives client recreation, expires and ignores failed starts", async t => {
   const { mkdtemp, rm, readdir, readFile, writeFile } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const home = await mkdtemp(join(tmpdir(), "hub-route-"));
   t.after(() => rm(home, { recursive: true, force: true }));
+  const soloCredential = { ...credential, product: { id: "solo" } };
   let legacyCalls = 0, ok = false;
   const client = () => createFallbackChatClient({
     home, env: {},
@@ -374,21 +375,21 @@ test("Trae route preference survives client recreation, expires and ignores fail
     task: { chatStream: async () => ({ ok, status: ok ? 200 : 403 }) },
   });
   const route = client();
-  await route(credential, {});
+  await route(soloCredential, {});
   assert.deepEqual(await readdir(home), []);
   ok = true;
-  await route(credential, {});
+  await route(soloCredential, {});
   assert.equal(legacyCalls, 2);
   await t.waitFor(async () => {
     const [file] = await readdir(home);
     assert.match(file, /^\.hub-trae-route-[0-9a-f]{64}$/);
     assert(Number(await readFile(join(home, file), "utf8")) > Date.now());
   });
-  await client()(credential, {});
+  await client()(soloCredential, {});
   assert.equal(legacyCalls, 2);
   await writeFile(join(home, (await readdir(home))[0]), "1");
   ok = false;
-  await client()(credential, {});
+  await client()(soloCredential, {});
   assert.equal(legacyCalls, 3);
 });
 
@@ -623,5 +624,71 @@ test("Trae shortens even one huge tool result without losing images, instruction
   } finally {
     if (before === undefined) delete process.env.DSH_HUB_CONTEXT_MODE;
     else process.env.DSH_HUB_CONTEXT_MODE = before;
+  }
+});
+
+test("Trae CN pads only available_tool_list and keeps all real MCP tools", async () => {
+  for (const count of [0, 1, 9, 10, 16, 20]) {
+    const names = Array.from({ length: count }, (_, i) => "echo" + i);
+    const tools = [...names, ...names, "__trae_client_tool_slot_0"].map(name => ({ name }));
+    let task;
+    const client = createAgentTaskClient({
+      fetch: async (_, { body, headers }) => {
+        task = unseal({ body, pin: headers["X-Request-Pin"], at: headers["X-Requested-At"] });
+        return sse(frame("output", { response: "ok" }) + frame("turn_completion", {}));
+      },
+      explain: x => x, sanitize: x => x,
+    });
+    const result = await client.chatStream(credential, {
+      model: "test", messages: [{ role: "user", content: "hi" }], tools,
+    }, AbortSignal.timeout(5000));
+    assert.equal(result.ok, true);
+    await collectOpenAI(result.response);
+    assert.deepEqual(task.available_tool_list, Array.from({ length: Math.max(16, count) },
+      (_, i) => i < count ? "client_" + names[i] : "__trae_client_tool_slot_" + i));
+    assert.deepEqual(task.mcp_tool_name.client ?? [], names);
+    assert.deepEqual(task.mcp_tool_list.flatMap(s => s.tools.map(t => t.name)), names);
+  }
+});
+
+test("Trae rejects reserved slots and undeclared tools directly and via run_mcp", () => {
+  const slot = "__trae_client_tool_slot_0";
+  for (const name of [slot, "client_" + slot, "unknown"]) {
+    for (const wrapped of [true, false]) {
+      const t = createTaskTranslator({ tools: [{ name: slot }, { name: "echo" }], explain: x => x });
+      const events = t.push(Buffer.from(frame("tool_call", {
+        tool_name: wrapped ? "run_mcp" : name,
+        arguments: wrapped ? { server_name: "client", tool_name: name, args: {} } : {},
+      }) + frame("turn_completion", {})));
+      assert.equal(t.state.failed, true);
+      assert.equal(events.some(e => e.data?.tool_calls), false);
+    }
+  }
+});
+
+test("CN uses task first without cached route and respects explicit opt-out", async () => {
+  const env = {};
+  const route = createFallbackChatClient({ env, legacy: async () => "legacy",
+    task: { chatStream: async () => "task" } });
+  for (const product of ["cn", { id: "cn" }]) {
+    assert.equal(await route({ product }, {}), "task");
+  }
+  assert.equal(await route({ product: { id: "solo" } }, {}), "legacy");
+  env.DSH_TRAE_AGENT_TASK = "0";
+  assert.equal(await route(credential, {}), "legacy");
+});
+
+test("CN stops immediately on denied SSE, JSON, HTTP and actual rate limits", async () => {
+  const error = { code: 4011, message: "access_rejected [U002]" };
+  for (const status of [403, 429, 200, "sse"]) {
+    let count = 0;
+    const task = createAgentTaskClient({ explain: x => x, fetch: async () => {
+      count++;
+      return status === "sse" ? sse(frame("error", error)) : Response.json(error, { status });
+    } });
+    const run = createFallbackChatClient({ task, env: {}, legacy: () => assert.fail("legacy") });
+    const result = await run(credential, { model: "demo", openAIMessages: [{ role:"user", content:"hi" }] }, AbortSignal.timeout(5000));
+    assert.equal(count, 1);
+    assert.equal(result.kind, status === 429 ? "rate_limit" : "trae_access_denied");
   }
 });

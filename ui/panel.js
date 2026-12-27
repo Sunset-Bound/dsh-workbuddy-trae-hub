@@ -850,11 +850,40 @@ export function panel(require) {
         }),
         react.createElement("span", null, t(labelKey)),
       );
+    const fingerprint = prefs.workbuddyFingerprintScrub === "off" ||
+      prefs.workbuddyFingerprintScrub === "strict"
+      ? prefs.workbuddyFingerprintScrub
+      : "standard";
+    const option = (value, labelKey) =>
+      react.createElement("option", { key: value, value }, t(labelKey));
     return react.createElement(
       "div",
-      { style: { display: "flex", gap: "16px", flexWrap: "wrap", paddingTop: "8px" } },
+      { style: { display: "flex", gap: "16px", flexWrap: "wrap", alignItems: "center", paddingTop: "8px" } },
       box("autoCheckin", "prefAutoCheckin"),
       box("showDockButton", "prefShowDock"),
+      react.createElement(
+        "label",
+        {
+          key: "workbuddyFingerprintScrub",
+          title: t("prefFingerprintTitle"),
+          style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" },
+        },
+        react.createElement("span", null, t("prefFingerprint")),
+        react.createElement(
+          "select",
+          {
+            value: fingerprint,
+            disabled: busy === true,
+            "aria-label": t("prefFingerprint"),
+            title: t("prefFingerprintTitle"),
+            style: S.chip,
+            onChange: (event) => onPatch({ workbuddyFingerprintScrub: event.target.value }),
+          },
+          option("off", "prefFingerprintOff"),
+          option("standard", "prefFingerprintStandard"),
+          option("strict", "prefFingerprintStrict"),
+        ),
+      ),
     );
   }
 
@@ -1514,6 +1543,12 @@ export function panel(require) {
     checkinFailed: "签到请求失败：{message}",
     prefAutoCheckin: "打开面板时自动签到（WorkBuddy 按北京时间跨日重置）",
     prefShowDock: "在左侧栏显示渠道中心入口",
+    prefFingerprint: "WorkBuddy 指纹清洗",
+    prefFingerprintTitle:
+      "标准仅处理系统提示，严格额外处理工具描述。用户消息、工具结果和历史参数始终保留。关闭时仅做协议归一化。",
+    prefFingerprintOff: "关闭",
+    prefFingerprintStandard: "标准",
+    prefFingerprintStrict: "严格",
   };
 
   const en = {
@@ -1666,6 +1701,12 @@ export function panel(require) {
     checkinFailed: "Check-in request failed: {message}",
     prefAutoCheckin: "Auto check-in when the panel opens (also how WorkBuddy's state is read)",
     prefShowDock: "Show the Connect Hub entry in the left sidebar",
+    prefFingerprint: "WorkBuddy fingerprint scrub",
+    prefFingerprintTitle:
+      "Standard processes system instructions. Strict includes tool descriptions. Messages from users, tool results and arguments are preserved. Off only normalizes the protocol.",
+    prefFingerprintOff: "Off",
+    prefFingerprintStandard: "Standard",
+    prefFingerprintStrict: "Strict",
   };
 
   //#endregion

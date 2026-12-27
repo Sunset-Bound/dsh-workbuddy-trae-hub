@@ -229,3 +229,21 @@ test("authentication page only requests account status and keeps grants separate
   assert.equal(existsSync(copy),false);
   assert(!JSON.stringify(response.body).includes("fixture"));
 });
+
+test("fingerprint scrub preference defaults to standard, accepts the three modes, rejects anything else", async () => {
+  assert.equal(panel.resolvePrefs({}).workbuddyFingerprintScrub, "standard");
+  assert.equal(panel.resolvePrefs({ workbuddyFingerprintScrub: "strict" }).workbuddyFingerprintScrub, "strict");
+  assert.equal(panel.resolvePrefs({ workbuddyFingerprintScrub: "bogus" }).workbuddyFingerprintScrub, "standard");
+  prefs = panel.resolvePrefs({});
+  const strict = await request("settings", "POST", { workbuddyFingerprintScrub: "strict" });
+  assert.equal(strict.status, 200);
+  assert.equal(strict.body.workbuddyFingerprintScrub, "strict");
+  const off = await request("settings", "POST", { workbuddyFingerprintScrub: "off" });
+  assert.equal(off.status, 200);
+  assert.equal(off.body.workbuddyFingerprintScrub, "off");
+  const rejected = await request("settings", "POST", { workbuddyFingerprintScrub: "bogus" });
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.body.error, "no-whitelisted-field");
+  assert.equal(prefs.workbuddyFingerprintScrub, "off");
+  prefs = panel.resolvePrefs({});
+});
