@@ -692,3 +692,29 @@ test("CN stops immediately on denied SSE, JSON, HTTP and actual rate limits", as
     assert.equal(result.kind, status === 429 ? "rate_limit" : "trae_access_denied");
   }
 });
+
+test("Trae retries a failed connection only once and never replays an ambiguous POST", async () => {
+  for (const [code, expected] of [["UND_ERR_CONNECT_TIMEOUT", 2], ["UND_ERR_SOCKET", 1], ["ECONNRESET", 1]]) {
+    let calls = 0;
+    const client = createAgentTaskClient({ fetch: async () => {
+      calls++;
+      throw new TypeError("fetch failed", { cause: { code } });
+    }});
+    const result = await client.chatStream(credential, {model:"m",openAIMessages:[{role:"user",content:"test"}]});
+    assert.equal(result.kind, "network");
+    assert.equal(calls, expected);
+    assert.ok(result.message.includes(code));
+  }
+});
+
+test("cancelling during connection backoff prevents a second task", async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  const client = createAgentTaskClient({ fetch: async () => {
+    calls++;
+    setTimeout(() => controller.abort(), 10);
+    throw new TypeError("fetch failed", { cause: { code:"EAI_AGAIN" } });
+  }});
+  await assert.rejects(client.chatStream(credential, {model:"m",openAIMessages:[{role:"user",content:"test"}]}, controller.signal), {name:"AbortError"});
+  assert.equal(calls, 1);
+});

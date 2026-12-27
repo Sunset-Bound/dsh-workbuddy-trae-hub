@@ -280,3 +280,11 @@ test("live stages are independent, and cancellation removes only its own request
   b.finish("cancelled");
   assert.deepEqual(performanceSnapshot(),[]);
 });
+
+test("Trae deadline leaves headroom for DSH and preserves explicit limits", () => {
+  assert.equal(streamLimits({}, "trae").first, 240000);
+  assert.equal(streamLimits({}, "workbuddy").first, 120000);
+  assert.equal(streamLimits({DSH_HUB_FIRST_SECONDS:"180"}, "trae").first, 180000);
+  assert.equal(streamLimits({DSH_HUB_FIRST_SECONDS:"601"}, "trae").first, 240000);
+  assert.equal(streamLimits({}, "trae").idle, 90000);
+});

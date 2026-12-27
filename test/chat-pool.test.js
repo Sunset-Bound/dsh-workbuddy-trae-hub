@@ -45,3 +45,25 @@ test("Trae handles cumulative JSON, split MCP fields and rejects malformed or co
   assert.equal(mergeTaskArguments(['{"n":1}', '{"n":"a"}'],true),undefined);
   assert.equal(mergeTaskArguments(['{"n":','{"n":1'],true),undefined);
 });
+
+test("Trae task dispatcher avoids stale sockets without changing the WorkBuddy pool", async () => {
+  const sockets = new Set();
+  const server = createServer((req,res) => { sockets.add(req.socket); res.end("ok"); });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const url = "https://api5-normal.mchost.guru";
+    const opts = chatTransport(url, {});
+    assert(opts.dispatcher);
+    assert.notEqual(opts.dispatcher, chatTransport("https://copilot.tencent.com", {}).dispatcher);
+    assert.deepEqual(chatTransport(url, {HTTPS_PROXY:"x"}), {});
+    for (let i=0;i<2;i++) {
+      const r = await fetch("http://127.0.0.1:"+server.address().port, {...opts,method:"POST"});
+      assert.equal(await r.text(),"ok");
+    }
+    assert.equal(sockets.size,2);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
