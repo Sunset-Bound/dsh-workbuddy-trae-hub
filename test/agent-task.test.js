@@ -511,3 +511,61 @@ test("session binding survives history rotation and isolates identical opening p
   assert.notEqual(ids[0],ids[1]);
   assert.equal(ids[0],ids[2]);
 });
+
+test("Trae retries a pre-stream 504 once with shorter task history and preserves the latest tool result", async () => {
+  const body = { model: "demo", openAIMessages: [
+    { role: "system", content: "rules" },
+    { role: "user", content: "request" },
+    { role: "tool", content: "x".repeat(400000) },
+    { role: "tool", content: "latest" },
+  ] };
+  const seen = [];
+  const route = createFallbackChatClient({
+    env: { DSH_TRAE_AGENT_TASK: "1" },
+    task: { async chatStream(_, input) {
+      seen.push(input);
+      return seen.length === 1 ? { ok: false, status: 504, kind: "upstream" } : { ok: true };
+    } },
+  });
+  assert.equal((await route({}, body)).ok, true);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1].model, body.model);
+  assert.equal(body.openAIMessages[2].content.length, 400000);
+  const retry = seen[1].openAIMessages;
+  assert.ok(retry[2].content.length < 256 * 1024);
+  assert.deepEqual([retry[0].content, retry[1].content, retry[3].content], ["rules", "request", "latest"]);
+});
+
+test("Trae bounds repeated gateway timeouts and removes the HTML error page", async () => {
+  let calls = 0;
+  const route = createFallbackChatClient({
+    env: {},
+    legacy: async () => {
+      calls++;
+      return { ok: false, status: 504, kind: "upstream", message: "<html>timeout</html>" };
+    },
+  });
+  const result = await route({}, {});
+  assert.equal(calls, 2);
+  assert.equal(result.status, 504);
+  assert.match(result.message, /超时/);
+  assert.doesNotMatch(result.message, /html/);
+});
+
+test("Trae respects cancellation during backoff and never replays an open stream or unrelated error", async () => {
+  for (const status of [200, 401, 403, 429, 502, 504]) {
+    const controller = new AbortController();
+    let calls = 0;
+    const result = { ok: status === 200, status, kind: "upstream" };
+    const route = createFallbackChatClient({
+      env: { DSH_TRAE_AGENT_TASK: "0" },
+      legacy: async () => { calls++; return result; },
+    });
+    const pending = route({}, {}, controller.signal);
+    if (status === 504) {
+      queueMicrotask(() => controller.abort());
+      await assert.rejects(pending, { name: "AbortError" });
+    } else assert.equal(await pending, result);
+    assert.equal(calls, 1);
+  }
+});
