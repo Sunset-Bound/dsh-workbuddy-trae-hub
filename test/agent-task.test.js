@@ -468,7 +468,7 @@ test("escape-heavy histories fit the final task body before exactly one inferenc
 });
 
 
-test("valid tools finish without optional billing, missing required fields fail closed", async () => {
+test("valid tools propagate settled cache usage, missing required fields fail closed", async () => {
   let billed = false;
   for (const args of [{step: 7}, {}]) {
     const client = createAgentTaskClient({
@@ -478,7 +478,7 @@ test("valid tools finish without optional billing, missing required fields fail 
         frame("turn_completion", {})
       ),
       explain: String, sanitize: x => x,
-      settleCache: async usage => { billed = true; return usage; },
+      settleCache: async usage => { billed = true; return {...usage, prompt_tokens_details:{cached_tokens:17}}; },
     });
     const result = await client.chatStream(credential, {
       model:"m", openAIMessages:[{role:"user",content:"step"}],
@@ -489,9 +489,10 @@ test("valid tools finish without optional billing, missing required fields fail 
     const frames = await collectOpenAI(result.response);
     assert.equal(frames.at(-1).choices[0].finish_reason, "tool_calls");
     assert.equal(frames.at(-1).usage.completion_tokens, 5);
+    assert.equal(frames.at(-1).usage.prompt_tokens_details.cached_tokens, 17);
     assert.equal(frames[0].choices[0].delta.tool_calls[0].function.arguments, '{"step":7}');
   }
-  assert.equal(billed, false);
+  assert.equal(billed, true);
 });
 
 test("session binding survives history rotation and isolates identical opening prompts", async () => {
@@ -717,4 +718,54 @@ test("cancelling during connection backoff prevents a second task", async () => 
   }});
   await assert.rejects(client.chatStream(credential, {model:"m",openAIMessages:[{role:"user",content:"test"}]}, controller.signal), {name:"AbortError"});
   assert.equal(calls, 1);
+});
+
+test("task merges split cache counters and recovers a zero-byte socket failure", async () => {
+  let calls = 0;
+  const client = createAgentTaskClient({
+    explain:String, sanitize:String,
+    fetch: async () => {
+      if (++calls === 1) throw new TypeError("fetch failed", {cause:{
+        code:"UND_ERR_SOCKET", socket:{bytesRead:0,bytesWritten:0}
+      }});
+      return sse(frame("output",{response:"ok"}) +
+        frame("token_usage",{input_tokens:100}) +
+        frame("token_usage",{token_usage:{cacheReadToken:"62"}}) +
+        frame("token_usage",{prompt_tokens:100,completion_tokens:8, cached_tokens:0}) +
+        frame("turn_completion",{}));
+    }
+  });
+  const result = await client.chatStream(credential,{model:"m",openAIMessages:[{role:"user",content:"test"}]});
+  assert.equal(calls,2);
+  const usage = (await collectOpenAI(result.response)).at(-1).usage;
+  assert.equal(usage.prompt_tokens_details.cached_tokens,62);
+  assert.equal(usage.total_tokens,108);
+});
+
+test("socket loss after transmission cannot duplicate a task", async () => {
+  let calls = 0;
+  const client = createAgentTaskClient({ fetch:async()=>{
+    calls++;
+    throw new TypeError("fetch failed",{cause:{code:"UND_ERR_SOCKET",socket:{bytesRead:0,bytesWritten:2024}}});
+  }});
+  const result = await client.chatStream(credential,{model:"m",openAIMessages:[{role:"user",content:"test"}]});
+  assert.equal(calls,1);
+  assert.match(result.message,/未自动重发/);
+});
+
+test("long task history protects recent parallel results and preserves source", async () => {
+  const {fastTaskHistory} = await import("../lib/providers/trae/gateway-retry.js");
+  const history = [{role:"system",content:"rules"},{role:"user",content:"input"}];
+  for(let i=0;i<6;i++){
+    const ids=[i+"a",i+"b"];
+    history.push({role:"assistant",tool_calls:ids.map(id=>({id}))});
+    for(const id of ids) history.push({role:"tool",tool_call_id:id,content:"a".repeat(18000)});
+  }
+  assert.equal(fastTaskHistory(history.slice(0,14)).length,14);
+  const reduced = fastTaskHistory(history);
+  assert.deepEqual(reduced.slice(-6),history.slice(-6));
+  assert.deepEqual(reduced.map(m=>m.tool_call_id),history.map(m=>m.tool_call_id));
+  assert.deepEqual(reduced.slice(0,3),history.slice(0,3));
+  assert.match(reduced[3].content,/省略/);
+  assert.equal(history[3].content.length,18000);
 });

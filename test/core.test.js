@@ -206,3 +206,18 @@ test("both direct PiAiAdapter profiles provide a valid per-image byte budget", a
   assert.equal(limits.maxImageBytes, 1048576);
   assert.equal(limits.requestImagePixelBudget, 4194304);
 });
+
+test("delayed matching bill confirms a real zero or positive read and rejects unrelated sessions", async t => {
+  const usage = {prompt_tokens:100,completion_tokens:8};
+  let session = "s", count = 0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    await new Promise(resolve=>setTimeout(resolve,170));
+    return Response.json({data:{session_id:session,...usage,prompt_tokens_details:{cached_tokens:count}}});
+  });
+  const read = async()=>openAIUsage(await settleCacheUsage(usage,"s","fake",undefined,true)).prompt_tokens_details?.cached_tokens;
+  assert.equal(await read(),0);
+  count=62;
+  assert.equal(await read(),62);
+  session="other";
+  assert.equal(await read(),undefined);
+});
