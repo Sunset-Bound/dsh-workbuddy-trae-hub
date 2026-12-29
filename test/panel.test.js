@@ -218,7 +218,7 @@ test("authentication page only requests account status and keeps grants separate
   const {body}=await request("auth");
   assert.deepEqual(calls,[]);
   assert.equal(body.channels.find(c=>c.id==="workbuddy2").loginPath,"/plugins/dsh-workbuddy-connect/2/login");
-  assert.equal(body.channels.find(c=>c.id==="trae").loginPath,undefined);
+  assert.equal(body.channels.find(c=>c.id==="trae").loginPath,"/plugins/dsh-connect/auth");
   const copy=join(dir,".workbuddy2-auth.json");
   writeFileSync(copy,"old");
   const save=secret=>request("auth","POST",{channel:"workbuddy2",secret});
