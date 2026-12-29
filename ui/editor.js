@@ -5,6 +5,7 @@ export const messages = {
     "region-mismatch": "配置区域不匹配，请选择对应槽位或改用浏览器授权。",
     "expired-token": "Token 已过期，请重新授权。",
     retryAccounts: "未能读取账号，点击重试",
+    traeWaiting:"请在浏览器完成授权。收起面板后仍会等待，10 分钟内有效。点击取消可终止。",traePreflight:"浏览器已连接本机，等待授权结果。",traeChecking:"已收到授权，正在验证额度。",traeSaving:"正在保存账号。",traeQuota:"额度验证失败，未更新原账号。",traeWrite:"配置已变更或写入失败，请重新授权。",traeResult:"Trae 未返回有效授权，请重试。",traeDuplicate:"此账号已绑定其他 Trae 渠道。请在 Trae 官网切换账号再授权。",traeWrong:"账号不匹配，请登录该渠道的原账号。",
     startLogin: "浏览器授权",
     openLogin: "打开授权页 ↗",
     loginHelp: "在新页面完成授权，返回这里即可。",
@@ -32,6 +33,7 @@ export const messages = {
     "region-mismatch": "Wrong region. Choose the matching slot or use browser sign-in.",
     "expired-token": "Token expired. Renew authorization.",
     retryAccounts: "Could not load accounts. Retry",
+    traeWaiting:"Waiting for Trae. Keep this panel open.",traePreflight:"Browser connected. Waiting for authorization.",traeChecking:"Verifying quota…",traeSaving:"Saving…",traeQuota:"Quota verification failed.",traeWrite:"Could not update account.",traeResult:"Invalid authorization response.",traeDuplicate:"Already linked to another Trae channel. Switch accounts on Trae first.",traeWrong:"Sign in with the original account.",
     startLogin: "Sign in with browser",
     openLogin: "Open sign-in page ↗",
     loginHelp: "Authorize in the new tab and return here.",
@@ -79,29 +81,38 @@ export function createAccountEditor(React, S) {
     React.useEffect(
       () => () => {
         revision.current++;
-        controller.current?.abort();
+        controller.current?.abort("unmount");
       },
       [],
     );
 
+    function request(step, state, options) {
+      if (row.kind !== "trae") return fetch(row.loginPath + "/" + step + (state ? "?state=" + encodeURIComponent(state) : ""), options);
+      return fetch(row.loginPath, {
+        ...options, method: "POST",
+        headers: { "Content-Type": "application/json", "X-Hub-Login": "1" },
+        body: JSON.stringify({ op: "traeBrowser", channel: row.id, step, state, replaceAccount: step === "start" && row.configured && confirmed }),
+      });
+    }
     async function start() {
       reset();
       const abort = new AbortController();
       controller.current = abort;
       setNotice("loginBusy");
       try {
-        const res = await fetch(row.loginPath + "/start", {
+        const res = await request("start", null, {
           method: "POST",
           signal: abort.signal,
           cache: "no-store",
         });
         const data = await res.json();
-        if (!res.ok || !data.ok || !data.state || new URL(data.authUrl).protocol !== "https:") throw Error();
+        if (!res.ok || !data.ok || !data.state || (row.kind === "trae" ? !/^http:\/\/127\.0\.0\.1:\d{1,5}\/start\/[a-f0-9]{64}$/.test(data.authUrl) : new URL(data.authUrl).protocol !== "https:")) throw Error();
         if (abort.signal.aborted) return;
         abort.signal.addEventListener(
           "abort",
           () => {
-            void fetch(row.loginPath + "/cancel?state=" + encodeURIComponent(data.state), {
+            if (row.kind === "trae" && abort.signal.reason === "unmount") return;
+            void request("cancel", data.state, {
               method: "POST",
               keepalive: true,
               cache: "no-store",
@@ -125,7 +136,7 @@ export function createAccountEditor(React, S) {
         if (Date.now() >= grant.deadline) return finish("loginError");
         let data;
         try {
-          const res = await fetch(row.loginPath + "/poll?state=" + encodeURIComponent(grant.state), {
+          const res = await request("poll", grant.state, {
             cache: "no-store",
             signal,
           });
@@ -138,11 +149,11 @@ export function createAccountEditor(React, S) {
           return;
         }
         if (signal.aborted) return;
-        if (data?.status === "waiting") timer = setTimeout(poll, 2500);
+        if (data?.status === "waiting") { if (data.stage) setNotice(data.stage); timer = setTimeout(poll, 2500); }
         else if (data?.ok && data.status === "signed-in") {
           finish("loginDone");
           onUpdated();
-        } else finish("loginError");
+        } else finish(({traeChecking:"traeQuota",traeSaving:"traeWrite",traeWrong:"traeWrong",traeDuplicate:"traeDuplicate",traeResult:"traeResult"})[data?.stage] || "loginError");
       }
       function finish(message) {
         controller.current = null;
