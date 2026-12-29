@@ -1491,7 +1491,7 @@ export function panel(require) {
     ...messages.zh,
     authTitle: "认证",
     authIntro:
-      "WorkBuddy 可用浏览器授权。Trae 可导入已授权的 JSON。只使用你信任的文件，切勿将凭据发给他人。",
+      "WorkBuddy 和 Trae CN IDE 可用浏览器授权。勾选替换后可换绑其他账号。只使用你信任的文件，切勿将凭据发给他人。",
     authSignedIn: "已登录",
     authSignedOut: "未登录",
     authNoTarget: "此配置由外部管理，面板不可写",
