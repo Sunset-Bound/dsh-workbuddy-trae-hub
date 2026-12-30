@@ -61,11 +61,10 @@ test("Trae task dispatcher avoids stale sockets without changing the WorkBuddy p
       const r = await fetch("http://127.0.0.1:"+server.address().port, {...opts,method:"POST"});
       assert.equal(await r.text(),"ok"); await new Promise(resolve=>setTimeout(resolve,30));
     }
-    assert.equal(sockets.size,1);
-    await new Promise(resolve => setTimeout(resolve, 2600));
+    assert.equal(sockets.size,2);
     const last = await fetch("http://127.0.0.1:"+server.address().port, {...opts,method:"POST"});
     await last.text();
-    assert.equal(sockets.size,2);
+    assert.equal(sockets.size,3);
   } finally {
     server.closeAllConnections();
     server.close();

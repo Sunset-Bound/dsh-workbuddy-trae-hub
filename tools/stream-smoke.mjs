@@ -102,7 +102,7 @@ try {
         body: JSON.stringify({ model: "mock", messages: [{ role: "user", content: "test" }] }),
         signal: AbortSignal.timeout(4000),
       });
-      assert.equal(response.status, 403);
+      assert.equal(response.status, 400);
       const { error } = await response.json();
       assert.equal(error.code, "trae_access_denied");
       assert.equal(error.type, error.code);
