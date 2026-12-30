@@ -33,7 +33,7 @@ export const messages = {
     "region-mismatch": "Wrong region. Choose the matching slot or use browser sign-in.",
     "expired-token": "Token expired. Renew authorization.",
     retryAccounts: "Could not load accounts. Retry",
-    traeWaiting:"Waiting for Trae. Keep this panel open.",traePreflight:"Browser connected. Waiting for authorization.",traeChecking:"Verifying quota…",traeSaving:"Saving…",traeQuota:"Quota verification failed.",traeWrite:"Could not update account.",traeResult:"Invalid authorization response.",traeDuplicate:"Already linked to another Trae channel. Switch accounts on Trae first.",traeWrong:"Sign in with the original account.",
+    traeWaiting:"Waiting for Trae for up to 10 minutes. You can close this panel or cancel the request.",traePreflight:"Browser connected. Waiting for authorization.",traeChecking:"Verifying quota…",traeSaving:"Saving…",traeQuota:"Quota verification failed.",traeWrite:"Could not update account.",traeResult:"Invalid authorization response.",traeDuplicate:"Already linked to another Trae channel. Switch accounts on Trae first.",traeWrong:"Sign in with the original account.",
     startLogin: "Sign in with browser",
     openLogin: "Open sign-in page ↗",
     loginHelp: "Authorize in the new tab and return here.",
@@ -91,7 +91,7 @@ export function createAccountEditor(React, S) {
       return fetch(row.loginPath, {
         ...options, method: "POST",
         headers: { "Content-Type": "application/json", "X-Hub-Login": "1" },
-        body: JSON.stringify({ op: "traeBrowser", channel: row.id, step, state, replaceAccount: step === "start" && row.configured && confirmed }),
+        body: JSON.stringify({ op: "traeBrowser", channel: row.id, step, state, replaceAccount: step === "start" && row.configured === true && confirmed === true }),
       });
     }
     async function start() {

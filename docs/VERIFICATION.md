@@ -1,3 +1,13 @@
+# 1.4.10 验证记录
+
+基于上游 f6ba642。Windows x64、Node 26.8.1，197 项单元测试通过。对照 [Windows 稳定更新源](https://download.deepseek.com/dsh-desk/feeds/win-x64/stable.yml) 选择 0.4.0-rc.2。
+
+在隔离目录使用 rc.2 npm 模块及 rc.1 桌面版内置运行时，分别执行两轮挂载和释放。实际调用 Cordis Context、LlmRuntime 和 WebServer，插件生命周期由测试工具驱动。覆盖五个默认渠道、登录路由、目录刷新、模拟流式请求、取消、限流和访问被拒。未使用生产账号，未测试完整 rc.2 桌面图形界面、在线授权或真实计费请求。
+
+本地补丁以 1.4.8-rc.3 为基线。还原后 lib/panel.js、lib/providers/trae/renew.js、lib/trae-browser.js 与上游一致。前端从源码恢复严格布尔换绑判断及官网账号提示，并测试收起、取消、错误状态和取消后文件不变。
+
+复测时按 .github/workflows/ci.yml 安装 rc.2 的四个宿主包，设置 HUB_HOST_FIXTURE 为隔离目录绝对路径、HUB_VERIFY_RUNTIME 为 1，执行 npm run smoke。
+
 # 1.4.7 验证记录
 
 Windows、Node 26.8.1。186 项单元测试通过。使用隔离宿主依赖运行 npm run smoke，覆盖 0.2.2-rc.5、0.3.0-rc.1 至 rc.5 和 next（本次为 0.4.0-rc.1）。

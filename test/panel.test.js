@@ -53,14 +53,14 @@ test.after(() => {
   disposers.reverse().forEach((f) => f());
   rmSync(dir, { recursive: true, force: true });
 });
-async function request(route, method = "GET", body, origin = "http://127.0.0.1:3456") {
+async function request(route, method = "GET", body, origin = "http://127.0.0.1:3456", headers = {}) {
   const url = "/plugins/dsh-connect/" + route;
   const handler = routes.get("exact" + url) || routes.get("prefix" + panel.HUB_CHECKIN_ROUTE);
   assert.ok(handler);
   const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), {
     method,
     url,
-    headers: { host: "127.0.0.1:3456", origin },
+    headers: { host: "127.0.0.1:3456", origin, ...headers },
   });
   const out = { ends: 0 };
   await handler(req, {
@@ -77,6 +77,27 @@ async function request(route, method = "GET", body, origin = "http://127.0.0.1:3
   assert.equal(out.headers["Cache-Control"], "no-store");
   return out;
 }
+test("Trae browser login guards the route, isolates state and cancels without writing", async () => {
+  const file = join(cfg, "trae10.json");
+  const before = readFileSync(file);
+  const body = { op: "traeBrowser", channel: "trae10" };
+  const send = async (step, state) => (await request("auth", "POST", { ...body, step, state },
+    undefined, { "x-hub-login": "1" })).body;
+  assert.equal((await request("auth", "POST", { ...body, step: "start" })).status, 403);
+  const grant = await send("start");
+  assert.equal(grant.ok, true);
+  try {
+    assert.equal(grant.expiresInMs, 600000);
+    assert.equal(new URL(grant.authUrl).hostname, "127.0.0.1");
+    assert.equal((await send("cancel", "wrong")).ok, false);
+    assert.equal((await send("poll", grant.state)).status, "waiting");
+  } finally {
+    assert.equal((await send("cancel", grant.state)).ok, true);
+  }
+  assert.equal((await send("poll", grant.state)).status, "failed");
+  assert.deepEqual(readFileSync(file), before);
+});
+
 test("five slots, authenticated panel never calls internal HTTP", async () => {
   const original = globalThis.fetch;
   let count = 0;

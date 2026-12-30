@@ -8,6 +8,21 @@ import React from "react";
 import renderer from "react-test-renderer";
 import { createAccountEditor } from "../ui/editor.js";
 import { createAccounts } from "../ui/accounts.js";
+import { panelPlacement } from "../ui/panel.js";
+
+test("sidebar popover stays inside narrow and resized desktop windows", () => {
+  for (const [width, height] of [[280, 320], [360, 640], [1280, 900]]) {
+    for (const right of [-20, 48, 260, width + 30]) {
+      for (const bottom of [24, height - 16, height + 20]) {
+        const p = panelPlacement({ right, bottom }, width, height);
+        assert.ok(p.left >= 8 && p.left + p.width <= width - 8);
+        assert.ok(p.bottom >= 8 && p.bottom + p.maxHeight <= height - 8);
+      }
+    }
+  }
+  assert.equal(panelPlacement({ right: 240, bottom: 880 }, 1280, 900).left, 250);
+});
+
 const { act, create } = renderer;
 const require = createRequire(import.meta.url);
 
@@ -73,6 +88,38 @@ test("Trae direct entry has masked token, replacement confirmation and clears on
   assert.deepEqual(saved, { userId: "123", token: "fixture", product: "solo" });
   assert.equal(view.root.findByProps({ type: "password" }).props.value, "");
 });
+test("Trae browser replacement requires literal confirmation and explicit cancellation", async (ctx) => {
+  const calls = [];
+  ctx.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    return Response.json({ ok: true, state: "local", expiresInMs: 600000,
+      authUrl: "http://127.0.0.1:3456/start/" + "a".repeat(64) });
+  });
+  for (const configured of [false, "true", true]) {
+    const row = { kind: "trae", id: "trae2", loginPath: "/auth", configured };
+    const { view, button } = editor(ctx, { row });
+    if (configured) {
+      assert.equal(button("startLogin").props.disabled, true);
+      act(() => view.root.findByProps({ type: "checkbox" }).props.onChange({ target: { checked: true } }));
+    }
+    await act(async () => button("startLogin").props.onClick());
+    const start = calls.at(-1);
+    assert.equal(start.url, "/auth");
+    assert.equal(start.options.headers["X-Hub-Login"], "1");
+    assert.deepEqual(start.body, { op: "traeBrowser", channel: "trae2", step: "start",
+      state: null, replaceAccount: configured === true });
+    assert.equal(view.root.findByType("a").props.rel, "noopener noreferrer");
+    if (configured === true) {
+      act(() => button("authCancel").props.onClick());
+      assert.equal(calls.at(-1).body.step, "cancel");
+      assert.equal(calls.at(-1).body.replaceAccount, false);
+    } else {
+      act(() => view.unmount());
+      assert.equal(calls.at(-1), start);
+    }
+  }
+});
+
 test("browser grant opens only HTTPS links and cancels on collapse", async (ctx) => {
   const calls = [];
   ctx.mock.method(globalThis, "fetch", async (url) => {

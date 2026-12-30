@@ -81,7 +81,20 @@ try {
   }
 
   assert.equal(mod.name, "dsh-connect");
-  await (await import("./mount.mjs")).verifyMount(mod);
+  const { verifyMount } = await import("./mount.mjs");
+  if (process.env.HUB_VERIFY_RUNTIME === "1") {
+    const { Context } = await import("@deepseek-ai/cordis");
+    const { LlmRuntime } = await import("@deepseek-ai/dsh-llm");
+    const { WebServer } = await import("@deepseek-ai/dsh-host-webserver");
+    const ctx = new Context();
+    const runtime = { llm: new LlmRuntime(ctx), webServer: new WebServer(ctx, {}) };
+    // Reuse both registries so a leaked provider or route breaks the second mount.
+    await verifyMount(mod, runtime);
+    await verifyMount(mod, runtime);
+    console.log("PASS: DSH LlmRuntime and WebServer remount");
+  } else {
+    await verifyMount(mod);
+  }
   const { workBuddyCheckin, WorkBuddyCredentialStore, WORKBUDDY_VARIANTS } =
     await import("../lib/providers/workbuddy/index.js");
   let uid = "fixture-account";

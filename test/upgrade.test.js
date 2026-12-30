@@ -98,10 +98,10 @@ test("authentication failures cool immediately, transport errors have a threshol
 test("all DSH peers accept the tested host and previous release candidates", async () => {
   const { default: manifest } = await import("../package.json", { with: { type: "json" } });
   const host = manifest.devDependencies["@deepseek-ai/dsh-home-paths"];
-  assert.equal(host, "0.4.0-rc.1");
+  assert.equal(host, "0.4.0-rc.2");
   for (const [name, range] of Object.entries(manifest.peerDependencies)) {
     if (!name.startsWith("@deepseek-ai/dsh-")) continue;
-    for (const version of ["0.2.2-rc.5", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4", host]) {
+    for (const version of ["0.2.2-rc.5", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4", "0.4.0-rc.1", host]) {
       assert.ok(range.split(/\s*\|\|\s*/).includes(version), name + " missing " + version);
     }
   }

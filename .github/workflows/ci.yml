@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ["0.2.2-rc.5", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4", "0.3.0-rc.5", "0.4.0-rc.1", "next"]
+        version: ["0.2.2-rc.5", "0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4", "0.3.0-rc.5", "0.4.0-rc.1", "0.4.0-rc.2", "next"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,4 +44,8 @@ jobs:
         run: |
           mkdir -p "$HUB_HOST_FIXTURE"
           npm install --prefix "$HUB_HOST_FIXTURE" --ignore-scripts "@deepseek-ai/dsh-llm-pi-ai@$VERSION" "@deepseek-ai/dsh-home-paths@$VERSION" "@deepseek-ai/dsh-atomic-write@$VERSION"
+          if [ "$VERSION" = "0.4.0-rc.2" ]; then
+            npm install --prefix "$HUB_HOST_FIXTURE" --ignore-scripts "@deepseek-ai/dsh-host-webserver@$VERSION"
+            export HUB_VERIFY_RUNTIME=1
+          fi
           npm run smoke

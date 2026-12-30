@@ -1,6 +1,18 @@
 import { createAccounts } from "./accounts.js";
 import { createPerformanceView } from "./performance.js";
 import { messages } from "./editor.js";
+// Use viewport coordinates because the panel is portalled to document.body.
+export function panelPlacement(rect, width, height) {
+  const panelWidth = Math.min(560, Math.max(0, width - 32));
+  const maxHeight = Math.max(0, Math.min(640, height * 0.68, height - 16));
+  return {
+    left: Math.max(8, Math.min(rect.right + 10, width - panelWidth - 12)),
+    bottom: Math.max(8, Math.min(height - rect.bottom, height - maxHeight - 8)),
+    maxHeight,
+    width: panelWidth,
+  };
+}
+
 export function panel(require) {
   const react = require("react");
   /** `createPortal` 在 react-dom 上，不在 react 上 —— 写成 react.createPortal 是 undefined。 */
@@ -1274,11 +1286,7 @@ export function panel(require) {
       const node = buttonRef.current;
       if (node === null || node === undefined || typeof node.getBoundingClientRect !== "function") return;
       const rect = node.getBoundingClientRect();
-      const width = Math.min(560, Math.max(320, window.innerWidth - 32));
-      setPos({
-        left: Math.min(rect.right + 10, Math.max(8, window.innerWidth - width - 12)),
-        bottom: Math.max(8, window.innerHeight - rect.bottom),
-      });
+      setPos(panelPlacement(rect, window.innerWidth, window.innerHeight));
     }, []);
 
     react.useEffect(() => {
@@ -1297,9 +1305,13 @@ export function panel(require) {
       document.addEventListener("mousedown", onDown);
       document.addEventListener("keydown", onKey);
       window.addEventListener("resize", place);
+      const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+      if (buttonRef.current) observer?.observe(buttonRef.current);
+      if (buttonRef.current?.parentElement) observer?.observe(buttonRef.current.parentElement);
       return () => {
         document.removeEventListener("mousedown", onDown);
         document.removeEventListener("keydown", onKey);
+        observer?.disconnect();
         window.removeEventListener("resize", place);
       };
     }, [open, place]);
@@ -1366,7 +1378,7 @@ export function panel(require) {
                   style:
                     pos === undefined
                       ? S.popover
-                      : { ...S.popover, left: `${pos.left}px`, bottom: `${pos.bottom}px` },
+                      : { ...S.popover, ...pos },
                 },
                 react.createElement(HubPanel, {
                   t,
@@ -1491,7 +1503,7 @@ export function panel(require) {
     ...messages.zh,
     authTitle: "认证",
     authIntro:
-      "WorkBuddy 和 Trae CN IDE 可用浏览器授权。勾选替换后可换绑其他账号。只使用你信任的文件，切勿将凭据发给他人。",
+      "WorkBuddy 和 Trae CN IDE 可用浏览器授权。勾选替换后可换绑其他账号。请先在 Trae 官网确认当前账号，验证额度后更新。只使用你信任的文件，切勿将凭据发给他人。",
     authSignedIn: "已登录",
     authSignedOut: "未登录",
     authNoTarget: "此配置由外部管理，面板不可写",
@@ -1651,7 +1663,7 @@ export function panel(require) {
     modelsAllOff: "All off",
     ...messages.en,
     authTitle: "Auth",
-    authIntro: "Use an authorized account locally. Never send credentials to chat or GitHub.",
+    authIntro: "Check the signed-in account on Trae before authorizing. Changes are saved after quota verification. Never send credentials to chat or GitHub.",
     authSignedIn: "signed in",
     authSignedOut: "signed out",
     authNoTarget: "This configuration is managed externally and is read-only.",

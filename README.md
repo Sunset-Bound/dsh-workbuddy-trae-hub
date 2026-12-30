@@ -2,11 +2,11 @@
 
 在 DeepSeek Harness 的「渠道中心」统一管理 WorkBuddy 和 Trae 账号，查看剩余额度、选择模型、比较响应速度。
 
-**当前正式版 v1.4.8**　[下载安装包](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/latest/download/dsh-channel-hub.tgz) · [下载 SHA-256 校验文件](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases/latest/download/dsh-channel-hub.tgz.sha256) · [更新日志](CHANGELOG.md)
+**v1.4.10 本地兼容版**　适配 DSH 0.4.0-rc.2，保留 rc.1 支持。使用随附的安装包和 SHA-256 文件，见[手动安装与升级](#手动安装与升级)。[上游发布页](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases)可能仍为旧版。
 
 ## 快速开始
 
-1. 在 DSH 插件市场搜索 `dsh-channel-hub`，安装或更新后重启 DSH。也可以按下方说明手动安装。
+1. 按下方说明安装本地包后重启 DSH。
 2. 打开侧边栏的 **渠道中心 → 认证**，选择对应产品和区域，点击 **登录**。
 3. 完成授权后返回渠道中心，点击 **刷新**，检查额度和模型同步状态。
 4. 点击 **已选模型**，勾选需要使用的模型，再新建会话。
@@ -46,7 +46,7 @@
 
 ## 手动安装与升级
 
-先运行 `dsh --version` 确认环境，备份个人数据和旧安装包，完全退出目标 DSH 实例。将页首的安装包和校验文件放入同一目录，在该目录执行命令。
+先运行 `dsh --version` 确认环境，备份个人数据和旧安装包，完全退出目标 DSH 实例。将随附的安装包和校验文件放入同一目录，在该目录执行命令。
 
 Windows 示例使用 `desktop`，macOS 和 Linux 示例使用 `web`。请按实际配置选择 `desktop`、`web` 或 `tui`。图形认证面板仅在桌面版和 Web 版可用。
 
@@ -54,7 +54,7 @@ Windows 示例使用 `desktop`，macOS 和 Linux 示例使用 `web`。请按实�
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.10.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -67,7 +67,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub.tgz
+  file=dsh-channel-hub-1.4.10.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
