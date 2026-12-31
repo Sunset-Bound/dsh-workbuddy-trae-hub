@@ -107,6 +107,13 @@ try {
       assert.equal(error.code, "trae_access_denied");
       assert.equal(error.type, error.code);
       assert.match(error.message, reason);
+      const post = () => nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
+        method:"POST", headers:{authorization:"Bearer " + shim.token(),"content-type":"application/json"},
+        body:JSON.stringify({model:"mock",messages:[{role:"user",content:"test"}]}),signal:AbortSignal.timeout(4000)
+      });
+      const repeated = await post();
+      assert.equal(repeated.status,400);
+      assert.match((await repeated.json()).error.message,/本次未提交/);
       assert.equal(calls, 1, "access denial must not trigger retry or fallback");
       assert.doesNotMatch(error.message, /private-detail/);
       const row = performanceSnapshot().find((r) => r.provider === providerId);
@@ -118,6 +125,39 @@ try {
     }
   }
   const { D: WorkBuddyClient } = await import("../lib/providers/workbuddy/variants-CnrmSn0Q.js");
+  for (const wb of [true,false]) {
+    let calls=0, mode="connect";
+    globalThis.fetch=async()=>{
+      calls++;
+      if(mode==="login") return new Response("private",{status:401});
+      if(mode==="lost" || calls===1) throw new TypeError("private",{cause:{code:mode==="lost"?"UND_ERR_SOCKET":"EAI_AGAIN"}});
+      return new Response(wb ? wbEvent : packet);
+    };
+    const client=wb ? new WorkBuddyClient({resolveChatIdentity:async()=>{throw Error("fixture")}}) : createTraeClient({});
+    const shim=(wb ? createWorkBuddyShim : createTraeShim)({...options,client,providerId:wb?"wbRepair":"traeRepair"});
+    try {
+      await shim.ready;
+      const post = () => nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
+        method:"POST", headers:{authorization:"Bearer " + shim.token(),"content-type":"application/json"},
+        body:JSON.stringify({model:"mock",messages:[{role:"user",content:"test"}]}),signal:AbortSignal.timeout(4000)
+      });
+      const recovered=await post();
+      assert.equal(recovered.status,200);
+      assert.match(await recovered.text(),/你好/);
+      assert.equal(calls,2);
+      mode="lost";
+      const lost=await post();
+      assert.equal(lost.status,400);
+      assert.equal((await lost.json()).error.code,"channel_transport");
+      assert.equal(calls,3);
+      mode="login";
+      const login=await post();
+      assert.equal(login.status,400);
+      assert.equal((await login.json()).error.code,"channel_login_required");
+      assert.equal(calls,4);
+    } finally {await shim.close()}
+  }
+  console.log("PASS: both channels recover pre-send, stop on unknown delivery and distinguish upstream login");
   globalThis.fetch = async () => new Response("Bearer fixture-private-value", {
     status: 429, headers: { "Retry-After": "127" },
   });

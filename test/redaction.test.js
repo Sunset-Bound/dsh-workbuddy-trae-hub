@@ -33,3 +33,27 @@ test("nested gateway errors retain upstream code without leaking the credential"
   const inner = JSON.parse(JSON.parse(safeMessage(wrapped)).message);
   assert.deepEqual(inner, { token: "[redacted]", code: 4011 });
 });
+
+test("literal credentials, encoded echoes, nested assignments and vendor keys",()=>{
+  const secret="private+fixture/123=";
+  const input=[secret,encodeURIComponent(secret),"sk-1234567890private","ak-1234567890private",
+    "pk-1234567890private","Bearer\n1234567890private",JSON.stringify({auth_token:"private",code:4011})].join(" ");
+  const result=safeMessage(input,500,{accessToken:secret});
+  assert.doesNotMatch(result,/private/);
+  assert.match(result,/4011/);
+  assert.equal(safeMessage(secret,5,{token:secret}),"[reda");
+});
+
+test("split SSE error masks literal echoes and drops debug fields without altering tool content",async()=>{
+  const {protectErrors}=await import("../lib/shared/http.js");
+  const good='data: {"choices":[{"delta":{"content":"你好 token=example"}}]}\r\n\r\n';
+  const bad='data: {"error":{"message":"private-fixture","code":4011,"debug":"private"}}\n\n';
+  const stream=new ReadableStream({start(c){
+    for(const byte of Buffer.from(good+bad)) c.enqueue(Uint8Array.of(byte));
+    c.close();
+  }});
+  const output=await new Response(protectErrors(stream,{token:"private-fixture"})).text();
+  assert.ok(output.startsWith(good));
+  assert.doesNotMatch(output,/private/);
+  assert.match(output,/4011/);
+});

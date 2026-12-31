@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 的「渠道中心」统一管理 WorkBuddy 和 Trae 账号，查看剩余额度、选择模型、比较响应速度。
 
-**v1.4.11 本地兼容版**　适配 DSH 0.4.0-rc.2，保留 rc.1 支持。使用随附的安装包和 SHA-256 文件，见[手动安装与升级](#手动安装与升级)。[上游发布页](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases)可能仍为旧版。
+**v1.4.12 本地兼容版**　适配 DSH 0.4.0-rc.2，保留 rc.1 支持。使用随附的安装包和 SHA-256 文件，见[手动安装与升级](#手动安装与升级)。[上游发布页](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases)可能仍为旧版。
 
 ## 快速开始
 
@@ -54,7 +54,7 @@ Windows 示例使用 `desktop`，macOS 和 Linux 示例使用 `web`。请按实�
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.11.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.4.12.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -67,7 +67,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.11.tgz
+  file=dsh-channel-hub-1.4.12.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub
