@@ -1148,7 +1148,7 @@ export function panel(require) {
     perfStream: "流错误",
     perfEmptyBody: "空响应",
     perfCut: "流中断",
-    perfUpstream: "上游异常",
+    perfUpstream: "上游异常", perfAccessDenied: "Trae 拒绝访问，请核对账号和模型权限",
     perfUnknown: "其他",
     perfSave: "保存本地快照", perfReplace: "覆盖快照", perfLive: "返回实时", perfSaved: "历史快照", perfDelete: "删除快照", perfStorageError: "本地存储不可用",
     perfTrend: "最近首字延迟 · 从左到右，橙色为失败",
@@ -1307,7 +1307,7 @@ export function panel(require) {
     perfStream: "Stream error",
     perfEmptyBody: "Empty response",
     perfCut: "Truncated",
-    perfUpstream: "Upstream",
+    perfUpstream: "Upstream", perfAccessDenied: "Trae denied access. Check account and model permissions.",
     perfUnknown: "Other",
     perfTrend: "Recent TTFT · oldest first, orange marks failures",
     perfHint:

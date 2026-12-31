@@ -88,9 +88,9 @@ test("stream telemetry separates reasoning from first visible text",()=>{
   resetProvider("trae");
   assert.equal(measureRoute("trae","demo"),undefined);
 });
-test("authentication failures cool immediately, transport errors have a threshold",()=>{
+test("authentication failures cool immediately, Trae transport failures never bench accounts",()=>{
   startMeasurement("trae","auth").finish("auth");
-  startMeasurement("trae","net").finish("transport");
+  for(let i=0;i<5;i++) startMeasurement("trae","net").finish("transport");
   assert.equal(measureRoute("trae","auth").health,"cooldown");
   assert.equal(measureRoute("trae","net").health,"degraded");
 });

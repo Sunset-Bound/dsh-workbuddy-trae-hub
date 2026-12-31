@@ -116,7 +116,7 @@ export function createPerformanceView(react, S) {
       const names = {
         quota: "perfQuota", device: "perfDevice", ok: "perfOk", auth: "perfAuth", limited: "perfLimit", transport: "perfTransport",
         "first-timeout": "perfFirstTimeout", "idle-timeout": "perfIdleTimeout",
-        "stream-error": "perfStream", empty: "perfEmptyBody", truncated: "perfCut", upstream: "perfUpstream",
+        "stream-error": "perfStream", empty: "perfEmptyBody", truncated: "perfCut", upstream: "perfUpstream", "access-denied": "perfAccessDenied",
       };
       return t(Object.hasOwn(names, key) ? names[key] : "perfUnknown");
     }

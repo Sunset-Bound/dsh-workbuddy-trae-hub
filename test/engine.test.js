@@ -260,3 +260,12 @@ test("Trae trailer without EOF is cancelled after delivery", async () => {
   await new Promise(resolve=>setTimeout(resolve,180));
   assert.equal(cancelled,true);
 });
+
+test("stream failures preserve server status without relabeling client errors", async () => {
+  for (const [extra, expected] of [[{ v5Stall: true }, "502: upstream failed"], [{ v5ContinuationKind: "server" }, "502: upstream failed"], [{ transportError: true }, "502: upstream failed"], [{ v5ContinuationKind: "client" }, "upstream failed"]]) {
+    const frames = parse(await new Response(stream([{ event: "error", data: { message: "upstream failed", extra } }, done])).text());
+    assert.equal(frames[0].error.message, expected);
+    assert.equal(frames[0].choices[0].delta.content, undefined);
+    assert.equal(frames.at(-1).choices[0].finish_reason, "error");
+  }
+});

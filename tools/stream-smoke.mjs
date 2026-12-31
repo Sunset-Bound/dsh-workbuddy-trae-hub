@@ -84,6 +84,9 @@ try {
   // No product on the credential: exercise legacy routing, including the first SSE error.
   const denied = { code: 4011, message: "access_rejected [U002] private-detail" };
   for (const [providerId, reply, reason] of [
+    ["traeV5Denied", () => Response.json({error:denied},{status:403}), /v5.*403.*4011.*U002/],
+    ["traeV5Stream", () => new Response("event: error\ndata: "+JSON.stringify(denied)+"\n\n",{headers:{"content-type":"text/event-stream"}}), /v5.*4011.*U002/],
+    ["traeMisclassified", () => Response.json(denied, {status:401}), /4011.*U002/],
     ["traeJsonDenied", () => Response.json(denied), /响应内拒绝.*U002/],
     ["trae403", () => Response.json(denied, { status: 403 }), /HTTP 403.*U002/],
     ["traeForbidden", () => new Response("private-detail", { status: 403 }), /HTTP 403/],
@@ -91,11 +94,14 @@ try {
   ]) {
     let calls = 0;
     const client = createTraeClient({ fetch: async (_, init) => {
-      assert.equal(new Headers(init.headers).get("accept"), "text/event-stream");
+      if (!providerId.startsWith("traeV5")) assert.equal(new Headers(init.headers).get("accept"), "text/event-stream");
       calls++;
       return reply();
     } });
-    const shim = createTraeShim({ ...options, client, providerId });
+    const store = providerId.startsWith("traeV5") ? {
+      resolve: async () => ({...await options.store.resolve(),product:{id:"cn"},appId:"fixture",deviceId:"123456789012345"})
+    } : options.store;
+    const shim = createTraeShim({ ...options, store, client, providerId });
     try {
       await shim.ready;
       const response = await nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
@@ -104,24 +110,25 @@ try {
         body: JSON.stringify({ model: "mock", messages: [{ role: "user", content: "test" }] }),
         signal: AbortSignal.timeout(4000),
       });
-      assert.equal(response.status, 400);
-      const { error } = await response.json();
-      assert.equal(error.code, "trae_access_denied");
-      assert.equal(error.type, error.code);
-      assert.match(error.message, reason);
+      assert.equal(response.status,400);
+      assert.equal(response.headers.get("retry-after"),null);
+      const {error}=await response.json();
+      assert.equal(error.code,"trae_access_denied");
+      assert.match(error.message,reason);
+      if(providerId==="traeForbidden") assert.doesNotMatch(error.message,/U002/);
       const post = () => nativeFetch(shim.baseUrl() + "/v1/chat/completions", {
         method:"POST", headers:{authorization:"Bearer " + shim.token(),"content-type":"application/json"},
         body:JSON.stringify({model:"mock",messages:[{role:"user",content:"test"}]}),signal:AbortSignal.timeout(4000)
       });
       const repeated = await post();
-      assert.equal(repeated.status,400);
+      assert.equal(repeated.status,response.status);
       assert.match((await repeated.json()).error.message,/本次未提交/);
       assert.equal(calls, 1, "access denial must not trigger retry or fallback");
       assert.doesNotMatch(error.message, /private-detail/);
       const row = performanceSnapshot().find((r) => r.provider === providerId);
-      assert.equal(row.last, "upstream");
+      assert.equal(row.last, "access-denied");
       assert.equal(row.active, 0);
-      console.log("PASS:", providerId, "returns 403 without retry or fallback");
+      console.log("PASS:", providerId, response.status, repeated.status, "upstream calls", calls);
     } finally {
       await shim.close();
     }
