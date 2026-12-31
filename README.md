@@ -2,14 +2,22 @@
 
 在 DeepSeek Harness 的「渠道中心」统一管理 WorkBuddy 和 Trae 账号，查看剩余额度、选择模型、比较响应速度。
 
-**v1.4.12 本地兼容版**　适配 DSH 0.4.0-rc.2，保留 rc.1 支持。使用随附的安装包和 SHA-256 文件，见[手动安装与升级](#手动安装与升级)。[上游发布页](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases)可能仍为旧版。
+**v1.5.1 本地兼容版**　适配 DSH 0.4.0-rc.2，保留 rc.1 支持。使用随附的安装包和 SHA-256 文件，见[手动安装与升级](#手动安装与升级)。[上游发布页](https://github.com/Sunset-Bound/dsh-workbuddy-trae-hub/releases)可能仍为旧版。
+
+开发维护请参阅[架构说明](docs/ARCHITECTURE.md)。
 
 ## 快速开始
 
 1. 按下方说明安装本地包后重启 DSH。
 2. 打开侧边栏的 **渠道中心 → 认证**，选择对应产品和区域，点击 **登录**。
 3. 完成授权后返回渠道中心，点击 **刷新**，检查额度和模型同步状态。
-4. 点击 **已选模型**，勾选需要使用的模型，再新建会话。
+4. 点击 **已选模型**，勾选需要使用的模型，点击 **保存更改**，再新建会话。
+
+## 模型管理
+
+可按名称、ID 或倍率搜索，再按已选或未选筛选。全选和取消选择只影响当前结果。保存按钮上的数字表示整个渠道待修改的模型数，包含被筛选隐藏的改动。点击撤销可清空该渠道的草稿。
+
+每个渠道单独编辑。收起模型列表后再展开会保留草稿。保存失败可重试。关闭面板或离开页面前请先保存，未保存的选择不会写入磁盘。
 
 ## 登录与换号
 
@@ -54,7 +62,7 @@ Windows 示例使用 `desktop`，macOS 和 Linux 示例使用 `web`。请按实�
 
 ```powershell
 $target = 'desktop'
-$file = (Resolve-Path .\dsh-channel-hub-1.4.12.tgz).Path
+$file = (Resolve-Path .\dsh-channel-hub-1.5.1.tgz).Path
 $expected = (Get-Content -Raw "$file.sha256").Trim().Split(' ')[0]
 if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw 'SHA256 mismatch' }
 dsh plugin --profile $target add $file
@@ -67,7 +75,7 @@ dsh plugin --profile $target list dsh-channel-hub
 ```sh
 (
   set -eu
-  file=dsh-channel-hub-1.4.12.tgz
+  file=dsh-channel-hub-1.5.1.tgz
   if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
   dsh plugin --profile web add "$PWD/$file"
   dsh plugin --profile web list dsh-channel-hub

@@ -268,3 +268,28 @@ test("fingerprint scrub preference defaults to standard, accepts the three modes
   assert.equal(prefs.workbuddyFingerprintScrub, "off");
   prefs = panel.resolvePrefs({});
 });
+
+test("model batches validate before writing and preserve concurrent channel edits", async () => {
+  const original = prefs;
+  prefs = panel.resolvePrefs({});
+  try {
+    const [a,b] = allChannels().map(c => c.provider);
+    const post = body => request("models", "POST", body);
+    const item = { id: "demo", disabled: true };
+    for (const changes of [[], [item,item], [item,null], [{ ...item, disabled: 1 }], [{ ...item, id: "\0" }]]) {
+      assert.equal((await post({ channel: a, changes })).status, 400);
+    }
+    assert.deepEqual(prefs.disabledModels, []);
+    const results = await Promise.all([
+      post({ channel: a, changes: [item, { ...item, id: "other" }] }),
+      post({ channel: b, model: "demo", disabled: true }),
+    ]);
+    assert.deepEqual(results.map(r => r.status), [200,200]);
+    assert.equal(results[0].body.changed, 2);
+    assert.deepEqual(prefs.disabledModels, [a+"/demo",a+"/other",b+"/demo"].sort());
+    await post({ channel: a, changes: [{ ...item, disabled: false }] });
+    assert.deepEqual(prefs.disabledModels, [a+"/other",b+"/demo"].sort());
+    assert.equal((await post({ channel: a, all: true, disabled: false })).status, 200);
+    assert.deepEqual(prefs.disabledModels, [b+"/demo"]);
+  } finally { prefs = original; }
+});

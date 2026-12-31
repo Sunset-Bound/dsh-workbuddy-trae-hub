@@ -1,3 +1,7 @@
+import { createPreferences } from "./preferences.js";
+import { createUseHubStatus, mergeClaim } from "./hub-status.js";
+import { hubApi } from "./hub-api.js";
+import { createModelEditor } from "./model-editor.js";
 import { createAccounts } from "./accounts.js";
 import { createPerformanceView } from "./performance.js";
 import { messages } from "./editor.js";
@@ -19,20 +23,6 @@ export function panel(require) {
   const reactDom = require("react-dom");
 
   //#region 常量
-
-  /** 与宿主侧 index.js 的字面量必须逐字一致。 */
-  const STATUS_PATH = "/plugins/dsh-connect/status";
-  const CHECKIN_PATH = "/plugins/dsh-connect/checkin";
-  const SETTINGS_PATH = "/plugins/dsh-connect/settings";
-  const MODELS_PATH = "/plugins/dsh-connect/models";
-  const AUTH_PATH = "/plugins/dsh-connect/auth";
-  /** 渠道管理动作的协议字段名（不能用 `action`，见下）。 */
-
-
-  /** 弹窗打开时的刷新间隔。面板关着时**不轮询** —— 一次扇出会打 5 个上游额度接口。 */
-  const OPEN_REFRESH_MS = 120000;
-  /** 焦点/可见性抖动的保护间隔。 */
-  const MIN_GAP_MS = 15000;
 
   const CHECKIN_STATES = {
     busy: { key: "checkinBusy", tone: "muted" },
@@ -341,17 +331,6 @@ export function panel(require) {
     };
   }
 
-  /** 后端契约的最小校验；形状不对就当没读到，绝不把半成品放进 state。 */
-  function isStatusDocument(value) {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      Array.isArray(value.channels) &&
-      typeof value.summary === "object" &&
-      value.summary !== null
-    );
-  }
-
   function stateDot(row) {
     if (row.state === "signed-in") {
       if (row.checkin !== undefined && row.checkin.state === "claimable") return DOT.warn;
@@ -360,92 +339,7 @@ export function panel(require) {
     return DOT.off;
   }
 
-  /** 把一条签到结果并回它所在的行（只改 checkin，不动额度）。 */
-  function mergeClaim(rows, result) {
-    return rows.map((row) =>
-      row.id === result.id
-        ? {
-            ...row,
-            checkin: {
-              state: result.state,
-              ...(result.note === undefined ? {} : { note: result.note }),
-              ...(result.campaignUrl === undefined ? {} : { campaignUrl: result.campaignUrl }),
-            },
-          }
-        : row,
-    );
-  }
-
-  //#endregion
-
-  //#region 数据
-
-  function useHubStatus(live) {
-    const [status, setStatus] = react.useState(undefined);
-    const [loadedAt, setLoadedAt] = react.useState(0);
-    const [failure, setFailure] = react.useState("");
-    const loadRef = react.useRef(undefined);
-
-    react.useEffect(() => {
-      let alive = true;
-      let lastAt = 0,
-        sequence = 0;
-      const controller = new AbortController();
-      const load = async (force, auto = false) => {
-        if (!force) {
-          if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-          if (Date.now() - lastAt < MIN_GAP_MS) return;
-        }
-        lastAt = Date.now();
-        const requestId = ++sequence;
-        try {
-          const response = await fetch(STATUS_PATH, {
-            method: live && auto ? "POST" : "GET",
-            credentials: "same-origin",
-            headers: { accept: "application/json" },
-            signal: controller.signal,
-          });
-          if (!response.ok) throw Error("HTTP " + response.status);
-          const value = await response.json().catch(() => undefined);
-          if (!isStatusDocument(value)) throw Error("Invalid response");
-          if (alive && requestId === sequence && !controller.signal.aborted) {
-            setFailure("");
-            setStatus(value);
-            setLoadedAt(Date.now());
-            return value;
-          }
-        } catch (error) {
-          if (alive && requestId === sequence && !controller.signal.aborted)
-            setFailure(/^HTTP \d+$/.test(error.message) ? error.message : "—");
-        }
-      };
-      loadRef.current = load;
-      void load(true, true);
-      const onFocus = () => void load(false);
-      const onVisibility = () => {
-        if (document.visibilityState === "visible") void load(false);
-      };
-      window.addEventListener("focus", onFocus);
-      document.addEventListener("visibilitychange", onVisibility);
-      let timer;
-      if (live === true) timer = window.setInterval(() => void load(false), OPEN_REFRESH_MS);
-      return () => {
-        alive = false;
-        controller.abort();
-        if (timer !== undefined) window.clearInterval(timer);
-        window.removeEventListener("focus", onFocus);
-        document.removeEventListener("visibilitychange", onVisibility);
-        loadRef.current = undefined;
-      };
-    }, [live]);
-
-    const reload = react.useCallback(() => {
-      const fn = loadRef.current;
-      if (fn !== undefined) return fn(true);
-    }, []);
-
-    return { status, setStatus, loadedAt, reload, failure };
-  }
+  const useHubStatus = createUseHubStatus(react);
 
   //#endregion
 
@@ -480,12 +374,7 @@ export function panel(require) {
       setBusy(true);
       setNote(null);
       try {
-        const response = await fetch(AUTH_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({ op: "refresh", channel: row.id }),
-        });
+        const response = await hubApi.refresh(row.id);
         const body = await response.json().catch(() => undefined);
         if (response.ok !== true || body?.ok === false) {
           showNote({ tone: "error", text: body?.error ?? t("refreshFailed") });
@@ -562,8 +451,9 @@ export function panel(require) {
   }
 
   /** 单条渠道行。 */
+  const ModelEditor = createModelEditor(react, S);
   function ChannelRow(props) {
-    const { row, t, busy, onCheckin, onToggleModel, onToggleAll, onToggleMaximumContext, busyAll, first } =
+    const { row, t, busy, onCheckin, saveModels, onToggleMaximumContext, busyAll, first } =
       props;
     const checkin = row.checkin === undefined ? { state: "unknown" } : row.checkin;
     const meta = CHECKIN_STATES[checkin.state] ?? CHECKIN_STATES.unknown;
@@ -573,17 +463,6 @@ export function panel(require) {
     const models = Array.isArray(row.models) ? row.models : [];
     const disabledCount = models.filter((model) => model.disabled === true).length;
     const [showModels, setShowModels] = react.useState(false);
-    const [busyModel, setBusyModel] = react.useState(undefined);
-    const toggleModel = async (model) => {
-      if (busyModel !== undefined) return;
-      setBusyModel(model.id);
-      try {
-        await onToggleModel(row, model.id, model.disabled !== true);
-      } finally {
-        setBusyModel(undefined);
-      }
-    };
-
     const right =
       meta.tone === "action" || meta.tone === "error"
         ? react.createElement(
@@ -789,115 +668,13 @@ export function panel(require) {
             }),
           )
         : null,
-      // —— 模型配置：勾选 = 在模型选择器里显示；取消勾选即"禁用" ——
-      showModels && models.length > 0
-        ? react.createElement(
-            "div",
-            { style: S.modelList },
-            react.createElement(
-              "div",
-              { key: "cap", style: { ...S.modelItem, justifyContent: "space-between", cursor: "default" } },
-              react.createElement("span", { style: S.muted }, t("modelsCaption")),
-              react.createElement(
-                "span",
-                { style: { display: "inline-flex", gap: "6px", flex: "none" } },
-                react.createElement(
-                  "button",
-                  {
-                    type: "button",
-                    style: { ...S.chip, ...(busyAll === true ? S.disabledBtn : {}) },
-                    disabled: busyAll === true,
-                    onClick: () => onToggleAll(row, false),
-                  },
-                  t("modelsAllOn"),
-                ),
-                react.createElement(
-                  "button",
-                  {
-                    type: "button",
-                    style: { ...S.chip, ...(busyAll === true ? S.disabledBtn : {}) },
-                    disabled: busyAll === true,
-                    title: t("modelsAllOffHint"),
-                    onClick: () => onToggleAll(row, true),
-                  },
-                  t("modelsAllOff"),
-                ),
-              ),
-            ),
-            ...models.map((model) =>
-              react.createElement(
-                "label",
-                { key: model.id, style: S.modelItem, title: model.id },
-                react.createElement("input", {
-                  type: "checkbox",
-                  checked: model.disabled !== true,
-                  disabled: busyModel !== undefined,
-                  onChange: () => void toggleModel(model),
-                }),
-                react.createElement("span", { style: S.modelName }, model.name),
-
-                typeof model.rate === "string" && model.rate !== ""
-                  ? react.createElement("span", { style: { ...S.muted, flex: "none" } }, model.rate)
-                  : null,
-                react.createElement("span", { style: S.modelId }, model.id),
-              ),
-            ),
-          )
-        : null,
+      react.createElement(ModelEditor, {
+        key: row.provider, row, open: showModels, t, save: saveModels, busy: busyAll || row.disabled === true,
+      }),
     );
   }
 
-  /** 偏好区（弹窗底部 / 卡片底部共用）。 */
-  function Preferences(props) {
-    const { prefs, t, onPatch, busy } = props;
-    const box = (key, labelKey) =>
-      react.createElement(
-        "label",
-        { key, style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" } },
-        react.createElement("input", {
-          type: "checkbox",
-          checked: prefs[key] === true,
-          disabled: busy === true,
-          onChange: (event) => onPatch({ [key]: event.target.checked }),
-        }),
-        react.createElement("span", null, t(labelKey)),
-      );
-    const fingerprint = prefs.workbuddyFingerprintScrub === "off" ||
-      prefs.workbuddyFingerprintScrub === "strict"
-      ? prefs.workbuddyFingerprintScrub
-      : "standard";
-    const option = (value, labelKey) =>
-      react.createElement("option", { key: value, value }, t(labelKey));
-    return react.createElement(
-      "div",
-      { style: { display: "flex", gap: "16px", flexWrap: "wrap", alignItems: "center", paddingTop: "8px" } },
-      box("autoCheckin", "prefAutoCheckin"),
-      box("showDockButton", "prefShowDock"),
-      react.createElement(
-        "label",
-        {
-          key: "workbuddyFingerprintScrub",
-          title: t("prefFingerprintTitle"),
-          style: { display: "inline-flex", alignItems: "center", gap: "6px", cursor: "pointer" },
-        },
-        react.createElement("span", null, t("prefFingerprint")),
-        react.createElement(
-          "select",
-          {
-            value: fingerprint,
-            disabled: busy === true,
-            "aria-label": t("prefFingerprint"),
-            title: t("prefFingerprintTitle"),
-            style: S.chip,
-            onChange: (event) => onPatch({ workbuddyFingerprintScrub: event.target.value }),
-          },
-          option("off", "prefFingerprintOff"),
-          option("standard", "prefFingerprintStandard"),
-          option("strict", "prefFingerprintStrict"),
-        ),
-      ),
-    );
-  }
+  const Preferences = createPreferences(react, S);
 
   /** 面板主体：渠道列表 + 汇总 + 一键签到 + 偏好。 */
   function HubPanel(props) {
@@ -940,11 +717,7 @@ export function panel(require) {
       setClaim("busy");
       setNote(undefined);
       try {
-        const response = await fetch(CHECKIN_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json" },
-        });
+        const response = await hubApi.checkin();
         const body = await response.json().catch(() => undefined);
         if (body === undefined || !Array.isArray(body.results)) {
           setClaim("failed");
@@ -971,11 +744,7 @@ export function panel(require) {
       setBusyId(row.id);
       setNote(undefined);
       try {
-        const response = await fetch(`${CHECKIN_PATH}/${encodeURIComponent(row.id)}`, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json" },
-        });
+        const response = await hubApi.checkin(row.id);
         const body = await response.json().catch(() => undefined);
         if (!response.ok || !body?.state) throw Error("HTTP " + response.status);
         if (body.state === "failed") setNote(body.note || row.id);
@@ -990,62 +759,20 @@ export function panel(require) {
       }
     };
 
-    /** 全选 / 全不选：让宿主一次写完该渠道的所有模型条目。 */
-    const onToggleAll = async (row, disabled) => {
-      if (busyAll !== undefined) return;
+    const saveModels = async (row, changes) => {
+      if (busyAll !== undefined) throw Error("busy");
       setBusyAll(row.id);
       try {
-        const response = await fetch(MODELS_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ channel: row.provider, all: true, disabled }),
-        });
-        if (!response.ok) return;
-        if (status !== undefined) {
-          setStatus({
-            ...status,
-            channels: status.channels.map((channel) =>
-              channel.id === row.id
-                ? { ...channel, models: (channel.models ?? []).map((model) => ({ ...model, disabled })) }
-                : channel,
-            ),
-          });
-        }
-      } catch {
-        /* 写失败就不动 UI，用户重试即可 */
+        const response = await hubApi.models(row.provider, changes);
+        if (!response.ok) throw Error("HTTP " + response.status);
+        const patch = new Map(changes.map(m => [m.id, m.disabled]));
+        setStatus(prev => prev && ({ ...prev, channels: prev.channels.map(channel =>
+          channel.provider !== row.provider ? channel : {
+            ...channel, models: channel.models?.map(m =>
+              patch.has(m.id) ? { ...m, disabled: patch.get(m.id) } : m),
+          }) }));
       } finally {
         setBusyAll(undefined);
-      }
-    };
-
-    /** 勾选/取消一个模型：写回面板设置，并就地更新这一行（避免整份重拉）。 */
-    const onToggleModel = async (row, modelId, disabled) => {
-      try {
-        const response = await fetch(MODELS_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ channel: row.provider, model: modelId, disabled }),
-        });
-        if (!response.ok) return;
-        if (status !== undefined) {
-          setStatus({
-            ...status,
-            channels: status.channels.map((channel) =>
-              channel.id === row.id
-                ? {
-                    ...channel,
-                    models: (channel.models ?? []).map((model) =>
-                      model.id === modelId ? { ...model, disabled } : model,
-                    ),
-                  }
-                : channel,
-            ),
-          });
-        }
-      } catch {
-        /* 写失败就不动 UI，用户重试即可 */
       }
     };
 
@@ -1062,12 +789,7 @@ export function panel(require) {
      */
     const onToggleMaximumContext = async (row, enabled) => {
       try {
-        const response = await fetch(SETTINGS_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ useMaximumContextWindow: enabled }),
-        });
+        const response = await hubApi.settings({ useMaximumContextWindow: enabled });
         if (!response.ok || status === undefined) return;
         // 窗口档位变了 ⇒ 模型列表也变了（provider 会重新广告窗口），整份重拉。
         if (reload !== undefined) void reload();
@@ -1079,12 +801,7 @@ export function panel(require) {
     const onPatch = async (patch) => {
       setPatchBusy(true);
       try {
-        const response = await fetch(SETTINGS_PATH, {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify(patch),
-        });
+        const response = await hubApi.settings(patch);
         const body = await response.json().catch(() => undefined);
         if (response.ok && body !== undefined && status !== undefined) {
           setStatus({ ...status, preferences: body });
@@ -1179,10 +896,9 @@ export function panel(require) {
                     first: index === 0,
                     busy: busyId === row.id || claim === "busy",
                     onCheckin: onCheckinOne,
-                    onToggleModel,
-                    onToggleAll,
+                    saveModels,
                     onToggleMaximumContext,
-                    busyAll: busyAll === row.id,
+                    busyAll: busyAll !== undefined,
                   }),
                 ),
                 props.failure
@@ -1496,10 +1212,10 @@ export function panel(require) {
     maxContextOffHint:
       "正在用上游声明的默认窗口（如 deepseek-v4.1-flash 的 300K）。点击改用最大窗口。⚠️ 这是全局设置，所有国际版槽位一起变。",
     productHint: "当前接入的产品：{product}（同一份凭据文件，由宿主导出时选择的产品决定）",
-    modelsAllOffHint: "取消全部勾选 = 该渠道的模型不再出现在模型选择器里（仍然可以在这里全部勾回）",
-    modelsCaption: "勾选 = 在模型选择器里显示；取消勾选即禁用该模型",
-    modelsAllOn: "全选",
-    modelsAllOff: "全不选",
+    modelSearch: "搜索名称、ID 或倍率", modelFilter: "模型状态",
+    model_any: "全部", model_on: "已选", model_off: "未选",
+    pickMatches: "全选当前结果", dropMatches: "取消选择当前结果", noMatches: "没有匹配的模型",
+    saveModels: "保存更改", resetModels: "撤销更改", modelsFailed: "保存失败，草稿已保留，请重试。",
     ...messages.zh,
     authTitle: "认证",
     authIntro:
@@ -1656,11 +1372,10 @@ export function panel(require) {
       "Using the upstream default window (e.g. deepseek-v4.1-flash's 300K). Click to use the largest declared window. ⚠️ Global setting — changes every WorkBuddy AI slot.",
     productHint:
       "Connected product: {product} (one shared credential file — whichever product the host export picked)",
-    modelsAllOffHint:
-      "Unchecking all = this channel's models disappear from the model picker (tick them back here)",
-    modelsCaption: "Checked = shown in the model picker; uncheck to disable a model",
-    modelsAllOn: "All on",
-    modelsAllOff: "All off",
+    modelSearch: "Search name, ID or rate", modelFilter: "Model status",
+    model_any: "All", model_on: "Selected", model_off: "Unselected",
+    pickMatches: "Select results", dropMatches: "Deselect results", noMatches: "No matches",
+    saveModels: "Save changes", resetModels: "Discard changes", modelsFailed: "Save failed. Draft retained. Try again.",
     ...messages.en,
     authTitle: "Auth",
     authIntro: "Check the signed-in account on Trae before authorizing. Changes are saved after quota verification. Never send credentials to chat or GitHub.",
