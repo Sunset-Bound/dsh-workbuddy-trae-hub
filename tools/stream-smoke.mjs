@@ -84,12 +84,14 @@ try {
   // No product on the credential: exercise legacy routing, including the first SSE error.
   const denied = { code: 4011, message: "access_rejected [U002] private-detail" };
   for (const [providerId, reply, reason] of [
+    ["traeJsonDenied", () => Response.json(denied), /响应内拒绝.*U002/],
     ["trae403", () => Response.json(denied, { status: 403 }), /HTTP 403.*U002/],
     ["traeForbidden", () => new Response("private-detail", { status: 403 }), /HTTP 403/],
     ["traeSseDenied", () => new Response("event: error\ndata: " + JSON.stringify(denied) + "\n\n"), /响应内拒绝.*U002/],
   ]) {
     let calls = 0;
-    const client = createTraeClient({ fetch: async () => {
+    const client = createTraeClient({ fetch: async (_, init) => {
+      assert.equal(new Headers(init.headers).get("accept"), "text/event-stream");
       calls++;
       return reply();
     } });
