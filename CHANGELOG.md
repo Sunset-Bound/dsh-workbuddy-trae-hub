@@ -1,6 +1,6 @@
 # 1.5.4 Trae CN agent-v5 传输
 
-国内版 Trae 聊天改走官方 3.4.44 的 `/api/agent/v5/generate` 通道（AES-256-GCM 密封体、ToolSearch / DeferExecuteTool 工具发现续轮），修复旧 v3 端点被 `403 / 4011 / access_rejected [U002]` 拒绝的问题。v5 不可用（404、5900000、403 U002）时回退任务通道，其余失败不回退。
+国内版 Trae 聊天改走官方 3.4.44 的 `/api/agent/v5/generate` 通道（AES-256-GCM 密封体、ToolSearch / DeferExecuteTool 工具发现续轮），针对旧 v3 端点被 `403 / 4011 / access_rejected [U002]` 拒绝的问题改进错误处理，真实服务恢复情况尚未验证。v5 不可用（404、5900000、403 U002）时回退任务通道，其余失败不回退。
 
 # 1.5.3 Trae 拒绝访问诊断
 
